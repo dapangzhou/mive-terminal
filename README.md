@@ -351,7 +351,7 @@ scripts/start
 
 ### 免安装版（Windows / macOS）
 
-不想装 Node、Python 和 Git，可以到 [Releases](https://github.com/dapangzhou/Vibe-Research/releases) 下载对应电脑的压缩包（由 `.github/workflows/portable.yml` 在打 `v*` tag 时构建），包里带好了 Node 和 Python：
+不想装 Node、Python 和 Git，可以到 [Releases](https://github.com/dapangzhou/Vibe-Research/releases) 下载对应电脑的压缩包（由 `.github/workflows/portable.yml` 在打 `v*` tag 时构建；本仓库**还没有发布任何版本**，Releases 页目前是空的，先用下面的源码安装），包里带好了 Node 和 Python：
 
 | 电脑 | 系统要求 | 压缩包 |
 |---|---|---|

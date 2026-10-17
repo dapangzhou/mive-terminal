@@ -9,7 +9,11 @@
 - **其余内容**（指数、复盘、K 线、资讯、GPU 租金、事件日历、候选池）都是拍摄时页面自己取到的公开数据快照。
 - 候选池的条件（沪深300、市盈率 0–15 倍、市净率不超过 1.5 倍）只是为了演示核对过程，不是选股建议。
 
+2026-10-17 品牌归属清洗后做了两处重绘：左上角的旧品牌图形换成产品自有标记（与官网/侧栏同一枚脉冲线），侧栏页脚的三个外链抹掉（保留右侧「收起侧栏」按钮）；界面其余部分与全部数据未改动，没有合成或补画任何内容。
+
 Development-build frontend, served by the local dev server and the product's own local server with a separate, newly created demo data directory. A fresh temporary browser profile, viewport 1440 × 1020, no AI connected. Before the home shots, the first-run dialog was closed with "暂不接入，先浏览" (browse without connecting). No fabricated replies, DOM text replacements, or composited UI; no model calls during capture and no access to private holdings, reports, or credentials. The images carry no metadata.
+
+On 2026-10-17, after the branding cleanup, two elements were repainted: the old brand mark in the top-left corner became the product's own mark (the same pulse line used on the website and in the sidebar), and the sidebar footer's three external links were erased, keeping the "collapse sidebar" button on the right. Nothing else in the UI or in the data was changed, and nothing was composited or drawn in.
 
 - **Demo data**: 5 watchlist entries, 3 opening-position transactions, 1 thesis, and 2 criteria were entered through the product's own ledger API before capture. Every note says "示例" (example); none of it is a real portfolio.
 - **Research report**: a complete six-stage report on Zhongji Innolight (300308) produced on October 8, 2026 during development testing with a Claude Code subscription, copied into the demo directory unchanged.

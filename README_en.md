@@ -350,7 +350,7 @@ Deployment, interface, and maintenance notes are in [AGENTS.md](AGENTS.md) (Chin
 
 ### Portable packages (Windows / macOS)
 
-If you'd rather not install Node, Python, and Git, download the package for your computer from [Releases](https://github.com/dapangzhou/Vibe-Research/releases) (built by `.github/workflows/portable.yml` when a `v*` tag is pushed). Node and Python are included:
+If you'd rather not install Node, Python, and Git, download the package for your computer from [Releases](https://github.com/dapangzhou/Vibe-Research/releases) (built by `.github/workflows/portable.yml` when a `v*` tag is pushed; no release has been published in this repository yet, so the Releases page is currently empty — use the source install below for now). Node and Python are included:
 
 | Computer | Requires | Package |
 |---|---|---|
