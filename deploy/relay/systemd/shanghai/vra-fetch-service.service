@@ -1,0 +1,21 @@
+# 本文件是 上海 /etc/systemd/system/vra-fetch-service.service 的**快照**（2026-10-16 入库）。主机地址已用 ${SEOUL_HOST}/${SHANGHAI_HOST}/${SG_RELAY_HOST} 占位。
+# 改完请同步回服务器（见 deploy/relay/README.md 的「同步纪律」）。
+
+[Unit]
+Description=VRA fetch service (Shanghai data layer executor)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/vibe-research
+ExecStart=/opt/vibe-research/.venv/bin/python /opt/vibe-research/deploy/relay/fetch_service.py
+Restart=always
+RestartSec=3
+# 取数与回环代理,不需要额外权限
+NoNewPrivileges=true
+PrivateTmp=false
+
+[Install]
+WantedBy=multi-user.target

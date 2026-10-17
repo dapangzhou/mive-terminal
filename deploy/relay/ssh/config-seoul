@@ -1,0 +1,27 @@
+# 本文件是 首尔 ~/.ssh/config 的**快照**（2026-10-16 入库）。主机地址已用 ${SEOUL_HOST}/${SHANGHAI_HOST}/${SG_RELAY_HOST} 占位。
+# 改完请同步回服务器（见 deploy/relay/README.md 的「同步纪律」）。
+
+# 中继 SSH 配置(首尔侧,2026-10-15)
+# 首尔与上海不能直连(双向全端口不通),经新加坡中转:
+#   首尔 --ProxyJump 新加坡--> 上海
+# key 用同一对 relay 密钥(~/.ssh/relay-key),三台机器互信。
+Host sg-relay
+  HostName ${SG_RELAY_HOST}
+  User root
+  IdentityFile ~/.ssh/relay-key
+  IdentitiesOnly yes
+  StrictHostKeyChecking accept-new
+  ServerAliveInterval 15
+  ServerAliveCountMax 3
+  ConnectTimeout 15
+
+Host shanghai-via-sg
+  HostName ${SHANGHAI_HOST}
+  User ubuntu
+  IdentityFile ~/.ssh/relay-key
+  IdentitiesOnly yes
+  ProxyJump sg-relay
+  StrictHostKeyChecking accept-new
+  ServerAliveInterval 15
+  ServerAliveCountMax 3
+  ConnectTimeout 25

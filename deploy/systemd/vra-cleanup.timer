@@ -1,0 +1,9 @@
+[Unit]
+Description=每天 04:30 清理 Vibe-Research 测试临时目录
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

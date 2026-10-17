@@ -1,0 +1,147 @@
+{
+  "_doc": "打板/竞价这几个端点的注册表条目(同花顺官方数据 API)。🔴 为什么单独放一个文件:datasources/registry.json 是多人并行在改的**单点**,2026-10-16 凌晨被另一路部署覆盖过三次(整条端点连同字段说明一起消失,页面上直接变成 missing 块)。这份片段是这些端点的权威副本,部署时用 `merge_entries` 幂等合并进 registry.json —— 只 upsert 下面列出的 id,不碰别人的条目。合并命令见 deploy/HANDOVER.md。",
+  "endpoints": [
+    {
+      "id": "fuyao_ladder",
+      "title": "连板天梯(近 30 个交易日:各档家数 / 成员 / 次日晋级率;同花顺官方)",
+      "layer": "8 打板",
+      "market": [
+        "CN"
+      ],
+      "source": "fuyao",
+      "compliance": "cn-public",
+      "module": "fuyao_board",
+      "function": "fuyao_ladder",
+      "symbol_kind": "none",
+      "symbol_param": "code",
+      "mapper_module": "fuyao_board",
+      "mapper": "fuyao_ladder_map",
+      "enabled": true,
+      "cache_max_age_sec": 900,
+      "endpoint_label": "fuyao.aicubes.cn limit-up-ladder",
+      "notes": "⚠️ 上游文档写「每档最多 4 只」,但**实测不成立**(2026-10-14 的 2 板档返回 11 只,且与我们按池子算的分层逐档吻合)⇒ 家数按**实际返回**读,`window.board_caps` 不要当上限;seal_nextday=次日是否又涨停(最新一天为 null)。只放最近 10 天的明细,30 天全量在 raw 文件里。",
+      "stages": {},
+      "egress": "cn"
+    },
+    {
+      "id": "fuyao_auction",
+      "title": "短线风向标竞价基准(某交易日:竞价涨幅 + 标签;同花顺官方)",
+      "layer": "8 打板",
+      "market": [
+        "CN"
+      ],
+      "source": "fuyao",
+      "compliance": "cn-public",
+      "module": "fuyao_board",
+      "function": "fuyao_auction",
+      "symbol_kind": "none",
+      "symbol_param": "code",
+      "mapper_module": "fuyao_board",
+      "mapper": "fuyao_auction_map",
+      "args": {
+        "date": null
+      },
+      "enabled": true,
+      "cache_max_age_sec": 300,
+      "endpoint_label": "fuyao.aicubes.cn auction/short-term-benchmark",
+      "notes": "该日竞价还没出时**自动退到上一个交易日**并在证据里标明(fallback_date)—— 盘前看到的是上一个交易日的竞价基准,不是今天。⚠️ 竞价机会筛选接口实测上游 code=5003(Invalid upstream response),本部署没接。",
+      "stages": {},
+      "egress": "cn"
+    },
+    {
+      "id": "fuyao_anomaly",
+      "title": "当日个股异动原因(涨停 / 跌停 / 大涨 / 大跌;同花顺官方)",
+      "layer": "8 打板",
+      "market": [
+        "CN"
+      ],
+      "source": "fuyao",
+      "compliance": "cn-public",
+      "module": "fuyao_board",
+      "function": "fuyao_anomaly",
+      "symbol_kind": "none",
+      "symbol_param": "code",
+      "mapper_module": "fuyao_board",
+      "mapper": "fuyao_anomaly_map",
+      "args": {
+        "tag_codes": "LIMIT_UP,LIMIT_DOWN,SHARP_RISE,SHARP_FALL"
+      },
+      "enabled": true,
+      "cache_max_age_sec": 300,
+      "endpoint_label": "fuyao.aicubes.cn anomaly-analysis-list",
+      "notes": "🔴 **只有当日**(没有日期入参),盘前 / 非交易时段为空 ⇒ 复盘页的历史题材走涨停池的 limit_up_reason;这一条是给「今天」的页面与 agent 用的。",
+      "stages": {},
+      "egress": "cn"
+    },
+    {
+      "id": "tx_main_net_rank",
+      "title": "个股主力净额榜(腾讯快照口径:主力净流入居前 / 净流出居前)",
+      "layer": "3 信号",
+      "market": [
+        "CN"
+      ],
+      "source": "tencent_rank",
+      "compliance": "cn-public",
+      "module": "tencent_rank",
+      "function": "main_net_rank",
+      "symbol_kind": "none",
+      "symbol_param": "code",
+      "mapper": "tx_main_net_rank",
+      "args": {
+        "top_n": 20
+      },
+      "enabled": true,
+      "cache_max_age_sec": 300,
+      "endpoint_label": "腾讯全市场快照 getBoardRankList board_code=aStock(主力净额本地排序)",
+      "notes": "🔴 口径=腾讯快照 `zljlr`(主力净流入,元),**不是**东财「主力净额(超大单 + 大单)」,两边不能互相接、不能接起来画趋势;零额外请求(复用全市场快照的**共享缓存**,`VRA_SNAPSHOT_TTL_SEC` 默认 60 秒);全市场快照有失败页时标 partial —— 那时榜是「近似的前 N」,不能当全市场结论。",
+      "stages": {}
+    },
+    {
+      "id": "fuyao_hot_surge",
+      "title": "人气飙升榜(同花顺官方:热度变化排前面的股票)",
+      "layer": "10 情绪",
+      "market": [
+        "CN"
+      ],
+      "source": "fuyao",
+      "compliance": "cn-public",
+      "module": "fuyao_board",
+      "function": "fuyao_hot_surge",
+      "symbol_kind": "none",
+      "symbol_param": "code",
+      "mapper_module": "fuyao_board",
+      "mapper": "fuyao_hot_surge_map",
+      "args": {
+        "limit": 30
+      },
+      "enabled": true,
+      "cache_max_age_sec": 300,
+      "endpoint_label": "fuyao.aicubes.cn skyrocket-list",
+      "notes": "⚠️ **只有当前值**(官方没有日期入参、没有历史)⇒ 页面必须按「此刻快照」标,不能当成业务日那天的榜;它排的是**热度的变化**,与热股榜(绝对热度)不是一回事,别把两个榜的排名接起来读。",
+      "stages": {},
+      "egress": "cn"
+    }
+  ],
+  "updates": [
+    {
+      "id": "em_dt_pool",
+      "source": "fuyao+tencent_rank",
+      "notes": "主源=同花顺**官方跌停池**(带首次 / 最后跌停时间);官方没回退腾讯全市场快照。🔴 两边口径不同:官方**不含 ST**、也没有连跌天数;腾讯快照口径是「最新价 = 跌停价」(**含 ST**)并现算连跌天数 —— 家数会差几只,降级时 note 里写明是哪一套口径。--args {\"date\":\"YYYYMMDD\"} 指定交易日,默认当前数据日。"
+    },
+    {
+      "id": "em_hot_rank",
+      "source": "fuyao+emappdata+tencent",
+      "notes": "主源=同花顺**官方热股榜**(24 小时榜:排名 / 热度值 / 排名变化 / 趋势词);官方没回退东财 emappdata。两边都**不带行情** ⇒ 价格 / 涨跌幅由腾讯 qt 快照批量补(补数失败只是没有价格,不编造)。--args {\"top\":50} 取前 N 名。"
+    },
+    {
+      "id": "em_daily_dragon_tiger",
+      "source": "fuyao+eastmoney",
+      "notes": "主源=同花顺**官方龙虎榜**个股榜(带 **游资净买额** / 人气排名 / 概念 / 上榜原因);官方没回退东财 datacenter。金额统一万元(官方给元,已换算)。一条上榜理由一行,同一只可能多行。"
+    },
+    {
+      "id": "em_yzt_pool",
+      "title": "昨日涨停池(名单=同花顺官方上一交易日池子;那一天的涨跌按快照 / 通达信盘后包取)",
+      "notes": "表现日 = `date` 这一天(**不是**「取数当天」):`date` == 当前数据日(盘前 / 盘后 / 实时看今天)时用**腾讯快照**补价(顺带给换手 / 振幅);`date` 早于当前数据日(**盘中复盘上一个交易日**)时快照里已经没有那天的价 ⇒ 用**通达信盘后包**现算那一天的收盘与涨跌(close ÷ 除权后 prev_close;换手 / 振幅这一路没有,留空;盘后包取不到时名单照给、涨跌留空并写明)。名单 / 连板数 / 昨日首封 / 题材始终来自同花顺官方上一交易日池子。--args {\"date\":\"YYYYMMDD\"} 指定表现日,默认当前数据日。"
+    }
+  ]
+}

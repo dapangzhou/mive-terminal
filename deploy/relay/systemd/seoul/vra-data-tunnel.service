@@ -1,0 +1,24 @@
+# 本文件是 首尔 /etc/systemd/system/vra-data-tunnel.service 的**快照**（2026-10-16 入库）。主机地址已用 ${SEOUL_HOST}/${SHANGHAI_HOST}/${SG_RELAY_HOST} 占位。
+# 改完请同步回服务器（见 deploy/relay/README.md 的「同步纪律」）。
+
+[Unit]
+Description=Data-layer tunnel: Seoul -> Singapore -> Shanghai fetch service
+# 首尔:8766 --ssh(ProxyJump SG)--> 新加坡:8766(--R 承接)--> 上海:8766
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/usr/bin/ssh -NT \
+  -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=15 \
+  -o ServerAliveCountMax=3 \
+  -L 127.0.0.1:8766:127.0.0.1:8766 \
+  sg-relay
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

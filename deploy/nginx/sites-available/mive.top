@@ -1,0 +1,92 @@
+# mive.top 站点（HTTPS + HTTP/2；静态资源直出，API 反代给本机页面进程）
+# 证书由 certbot 签发（路径固定），续期自动。
+# 部署：sudo cp 到 /etc/nginx/sites-available/mive.top && sudo ln -sfn 到 sites-enabled && sudo nginx -t && sudo systemctl reload nginx
+
+# 未匹配到域名(直连 IP、未知 Host)一律跳主域名
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 301 https://mive.top$request_uri;
+}
+
+# HTTP → HTTPS
+server {
+    listen 80;
+    listen [::]:80;
+    server_name mive.top www.mive.top;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    # 跨境链路上 HTTP/2 的多路复用省掉排队与连接建立:页面首屏有多个 /api 并行请求
+    http2 on;
+    server_name mive.top www.mive.top;
+
+    # 不回显 nginx 版本号(响应头里的 server 字段),少给扫描器一点信息
+    server_tokens off;
+
+    ssl_certificate /etc/letsencrypt/live/mive.top/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mive.top/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    # 说明:证书链里已无 OCSP 地址(Let's Encrypt 停用 OCSP),因此不配 ssl_stapling,
+    # 浏览器也就不存在"去 CA 查吊销"的额外往返。
+
+    # 静态文件元数据缓存:少一批 stat() 系统调用
+    open_file_cache max=1000 inactive=60s;
+    open_file_cache_valid 120s;
+    open_file_cache_min_uses 2;
+
+    # 静态资源直出:不经过 Node 进程,配 sendfile + 预压缩文件,弱网下最省
+    root /opt/vibe-research/desktop/dist;
+
+    # 资料导入走 base64,给足上传体积
+    client_max_body_size 64m;
+
+    gzip on;
+    # 等级 6 是动态压缩的兜底(默认 1);静态资源实际走下面的 gzip_static 预压缩文件(等级 9)。
+    # 实测入口 JS 666KB → 213KB(gz),这是首屏最大的一块字节。
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_vary on;
+    # 构建后预生成的 .gz(等级 9)直接发,几乎没有压缩 CPU 开销;没有 .gz 时回落到动态压缩
+    gzip_static on;
+    gzip_types text/plain text/css text/javascript application/javascript application/json application/xml image/svg+xml;
+
+    # 带内容哈希的资源名:一年强缓存 + immutable,浏览器不再回源校验(省一次跨境往返)
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        include snippets/security-headers.conf;
+        access_log off;
+        try_files $uri =404;
+    }
+
+    # 页面入口与前端路由回退:index.html 必须每次校验(它引用的是新的哈希资源名)
+    location / {
+        add_header Cache-Control "no-cache" always;
+        include snippets/security-headers.conf;
+        try_files $uri /index.html;
+    }
+
+    # 会烧模型额度的写接口单独限速(见 conf.d/vibe-research-limits.conf:60r/m + 突发 20)
+    location ~ ^/api/(chat|tasks|research|debate|translate-headlines|guided-tool|llm-probe|tool|import)(/|$) {
+        limit_req zone=vra_llm burst=20 nodelay;
+        limit_req_status 429;
+        include snippets/vibe-research-proxy.conf;
+    }
+
+    # 其余 API:反代给本机页面进程(它注入 Bearer token 并归一化 Origin)。
+    # 🔴 这里加一条**宽松**兜底限速(2026-10-16 全检补):公开无登录站点,单个 IP 可以拿 /api/fetch
+    #    反复触发上游取数(带 refresh 就是次次真取)与 2 核机器的 CPU。300r/m + 突发 100 对正常使用
+    #    足够(一屏页面通常 <20 次请求);AI 写接口在上面那行有更严的 60r/m,不受影响。
+    location /api/ {
+        limit_req zone=vra_api burst=100 nodelay;
+        limit_req_status 429;
+        include snippets/vibe-research-proxy.conf;
+    }
+}

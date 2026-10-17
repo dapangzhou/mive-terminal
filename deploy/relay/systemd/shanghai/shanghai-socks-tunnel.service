@@ -1,0 +1,28 @@
+# 本文件是 上海 /etc/systemd/system/shanghai-socks-tunnel.service 的**快照**（2026-10-16 入库）。主机地址已用 ${SEOUL_HOST}/${SHANGHAI_HOST}/${SG_RELAY_HOST} 占位。
+# 改完请同步回服务器（见 deploy/relay/README.md 的「同步纪律」）。
+
+[Unit]
+Description=Reverse SOCKS tunnel Shanghai->Seoul (expose Shanghai egress on Seoul 127.0.0.1:1080)
+# 上海出站连首尔,把上海的 SOCKS5(127.0.0.1:1080)反向映射到首尔的 127.0.0.1:1080。
+# 首尔侧不需要任何入站开放;取数进程用 HTTPS_PROXY=socks5h://127.0.0.1:1080 经它走境内出口。
+After=network-online.target
+Wants=network-online.target
+After=shanghai-socks.service
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/usr/bin/ssh -NT \
+  -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=15 \
+  -o ServerAliveCountMax=3 \
+  -o StrictHostKeyChecking=accept-new \
+  -i /home/ubuntu/.ssh/seoul-tunnel \
+  -R 127.0.0.1:1080:127.0.0.1:1080 \
+  ubuntu@${SEOUL_HOST}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

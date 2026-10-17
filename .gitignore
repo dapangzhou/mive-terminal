@@ -1,0 +1,32 @@
+# 用户私有层:配置 / 运行产物 / 知识层私有档案,永不入库
+.local/
+
+# 安全扫描器(mimosa)工作目录:报告与缓存是运行产物,不入库
+.mimosa/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+
+# 环境与密钥
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# 系统与日志
+.DS_Store
+*.log
+
+# wrangler 本地缓存（账号信息 / 项目映射，不入库）
+.wrangler/

@@ -1,0 +1,26 @@
+# 本文件是 新加坡 /etc/systemd/system/relay-tunnel.service 的**快照**（2026-10-16 入库）。
+# 不含主机地址（出站目标用 ssh 别名 `shanghai-relay`，别名定义在 ssh/config-sg）。
+# 改完请同步回服务器（见 deploy/relay/README.md 的「同步纪律」）。核对:tail -n +4 <文件> 应与现役单元逐字一致。
+[Unit]
+Description=Relay: expose Shanghai fetch service on Singapore loopback :8766
+# 新加坡:127.0.0.1:8766(-L 本地监听) --ssh(出站)--> 上海:127.0.0.1:8767(--上海 socat 桥)--> 上海 8766 取数服务
+# 用 -L 而非 -R:监听端确实落在本机(新加坡),不会出现"监听端其实在上海"的口径混淆。
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/ssh -NT \
+  -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=15 \
+  -o ServerAliveCountMax=3 \
+  -i /root/.ssh/shanghai-key \
+  -L 127.0.0.1:8766:127.0.0.1:8767 \
+  shanghai-relay
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Vibe-Research:清理 /tmp 测试临时目录 + 引用感知地清理取数缓存与用量日志(见 deploy/cleanup-tmp.sh / cleanup-cache.py)
+
+[Service]
+Type=oneshot
+# 🔴 **跑账号必须是 ubuntu,不许是 root**(2026-10-16 全检十):这两个脚本都在**仓库目录**里,
+#    而仓库对部署用户可写 —— 以 root 执行等于"任何能改仓库的人(或被入侵的应用)顺手拿到 root"。
+#    脚本实际只动 `.local/` 与 `/tmp` 下 ubuntu 名下的文件,本来就不需要特权。
+#    配套只读化:/usr /boot /etc 对本次执行只读(ProtectSystem=full;.local 与 /tmp 不受影响),
+#    加 NoNewPrivileges 以免脚本内的任何子进程提权。
+User=ubuntu
+Group=ubuntu
+NoNewPrivileges=yes
+ProtectSystem=full
+ExecStart=/bin/bash /opt/vibe-research/deploy/cleanup-tmp.sh 30
+# 引用感知:只删「老于 7 天且没有任何持久产物(snapshots/runs/reports/chat-web)引用」的 raw 文件;
+# 同一支脚本顺带清理过期用量日志(ai-usage / fetch-metered,默认保留 90 天)。
+# 🔴 不能按龄直删 raw:snapshots 的 raw_ref 指进这些目录(「打开网页就有存档」要能回查原文)。
+ExecStart=/opt/vibe-research/.venv/bin/python /opt/vibe-research/deploy/cleanup-cache.py --data-root /opt/vibe-research/.local --days 7

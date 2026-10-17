@@ -1,0 +1,28 @@
+# 本文件是 首尔 /etc/systemd/system/vra-egress-tunnel.service 的**快照**（2026-10-16 入库）。主机地址已用 ${SEOUL_HOST}/${SHANGHAI_HOST}/${SG_RELAY_HOST} 占位。
+# 改完请同步回服务器（见 deploy/relay/README.md 的「同步纪律」）。
+
+[Unit]
+Description=Data egress tunnel: Seoul:1080 -> (Singapore relay) -> Shanghai SOCKS5
+# 首尔侧把上海的 SOCKS5 出口映射到本机 127.0.0.1:1080:
+#   首尔 --ssh(-L, ProxyJump sg-relay)--> 上海:127.0.0.1:1080
+# 三段全出站,不需要任何一侧对我们开放入站。
+# 取数进程用 HTTPS_PROXY=socks5h://127.0.0.1:1080 + NO_PROXY 白名单,只让
+# 本机不可达的境内源走这条出口,可达的源保持直连(保住"快失败+退备源"的行为)。
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/usr/bin/ssh -NT \
+  -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=15 \
+  -o ServerAliveCountMax=3 \
+  -L 127.0.0.1:1080:127.0.0.1:1080 \
+  shanghai-via-sg
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

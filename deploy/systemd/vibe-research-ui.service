@@ -1,0 +1,31 @@
+[Unit]
+Description=Vibe Research web UI (vite preview, loopback only; nginx fronts it)
+After=network-online.target vibe-research-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vibe-research/desktop
+EnvironmentFile=/etc/vibe-research.env
+Environment=VRA_UI_PORT=5930
+Environment=VRA_API_PORT=8765
+# VRA_LAN=1 只为本进程打开一件事:/api 反代把浏览器的 Origin 归一化成回环地址
+# (编排器 API 的 crossSiteReject 只接受回环 Origin)。preview 仍只监听 127.0.0.1,对外由 nginx 提供。
+# 不开 VRA_REMOTE:那是"访问口令"模式,本项目要的是任何人可直接使用。
+Environment=VRA_LAN=1
+ExecStart=/usr/local/bin/node /opt/vibe-research/desktop/node_modules/vite/bin/vite.js preview
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillMode=mixed
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

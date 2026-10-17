@@ -1,0 +1,28 @@
+# 本文件是 上海 /etc/systemd/system/shanghai-forward.service 的**快照**（2026-10-16 入库）。主机地址已用 ${SEOUL_HOST}/${SHANGHAI_HOST}/${SG_RELAY_HOST} 占位。
+# 改完请同步回服务器（见 deploy/relay/README.md 的「同步纪律」）。
+
+[Unit]
+Description=Shanghai outbound reverse-forward: expose local fetch service to SG (SG 127.0.0.1:8877)
+# 上海侧出站连接(不需要对方能连本机):
+#   上海 --ssh--> 新加坡,把本机 127.0.0.1:8766 映射到新加坡的 127.0.0.1:8877
+# 首尔再由 首尔:8766 -> 新加坡:8877 取到上海的取数服务。
+After=network-online.target
+Wants=network-online.target
+After=vra-fetch-service.service
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/usr/bin/ssh -NT \
+  -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=15 \
+  -o ServerAliveCountMax=3 \
+  -i /home/ubuntu/.ssh/seoul-key \
+  -R 127.0.0.1:8877:127.0.0.1:8766 \
+  root@${SG_RELAY_HOST}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

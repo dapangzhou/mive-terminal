@@ -1,0 +1,14 @@
+[Unit]
+Description=Vibe-Research alert check (read-only: API / relay / units / 5xx / slow pages / disk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+EnvironmentFile=-/etc/vibe-research.env
+ExecStart=/usr/bin/bash /opt/vibe-research/deploy/diagnostics/alert-check.sh

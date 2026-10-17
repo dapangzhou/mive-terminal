@@ -1,0 +1,35 @@
+{
+  "id": "opencode-go",
+  "name": "OpenCode Go(DeepSeek V4.1 Flash / GLM / Kimi 等)",
+  "base_url": "https://opencode.ai/zen/go/v1",
+  "env_key": "OPENCODE_API_KEY",
+  "default_model": "deepseek-v4.1-flash",
+  "context_limit_tokens": 1000000,
+  "verified_at": "2026-10-14",
+  "known_incompatibilities": [
+    "端点要求带会话路由头 x-opencode-session:不带直接返回 400 MissingSessionID。模板用 {session} 占位符,由产品的传输层按「端点 + 模型 + 会话首条消息」替换成稳定 id,同一段对话的每轮请求一致(端点侧据此做路由与提示缓存)。",
+    "DeepSeek 系模型思考模式默认开启;带工具调用时,之前每一轮回复里的思考内容(reasoning_content)必须原样传回,漏了接口报 400。产品的工具循环整条回传,自己改代码时别按字段重新拼消息。",
+    "模型的直接回复里可能只有 reasoning_content、content 为空(思考还没结束就被 max_tokens 截断);给这类模型留足输出预算。",
+    "端点名单分协议:DeepSeek / GLM / Kimi 等走 /v1/chat/completions;Claude 走 /v1/messages;Grok / GPT Luna 走 /v1/responses。本模板只声明 Chat Completions 这一条线。"
+  ],
+  "notes": [
+    "2026-10-14 用真实 key 实测:POST https://opencode.ai/zen/go/v1/chat/completions,模型 deepseek-v4.1-flash 正常应答(返回 reasoning_content + content),带 x-opencode-session 头。",
+    "key 从环境变量 OPENCODE_API_KEY 读(OpenCode Console 里「OpenCode Go」的 key);部署者可在 <数据根>/config.json 把 provider.profile 设为 opencode-go 作为后台默认来源。",
+    "同端点其它可用模型(qwen3.8-max / glm-5.2 / kimi-k2.6 / grok-4.7 等,名单随端点更新);换模型只需改模型名,协议不变。",
+    "官方地址与用法:https://opencode.ai/docs/go/"
+  ],
+  "direct": {
+    "supported": true,
+    "structured_output": "prompt",
+    "verified_at": "2026-10-14",
+    "notes": [
+      "2026-10-14 用真实 key 跑完 provider_matrix(deploy 服务器上):10 项过 9。",
+      "过:单次文本 / 单工具 / 连续三轮工具 / 并行工具 / 工具失败自修复 / 长输出 200 行 / 工具后分轮收尾 / 多轮上下文 / 图片输入。",
+      "不过:服务端 schema 约束(response_format: json_schema)这个端点返回 400 ⇒ structured_output 按 prompt 走(结构化要求写进提示词,产物照常由产品自己的校验把关)。"
+    ]
+  },
+  "extra_headers": {
+    "x-opencode-session": "{session}",
+    "user-agent": "vibe-research/1.0"
+  }
+}
