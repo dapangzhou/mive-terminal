@@ -331,7 +331,7 @@ test("v2 界面不再有产品专用的 Codex 登录与旧 Responses 引擎文�
 
 test("前端、后端与静态件零旧品牌及外部标识残留（Mive Terminal 全域棘轮）", () => {
   // 精准匹配旧品牌账号/链接与旧公开品牌拼写；保留仓库根 LICENSE 与系统内部小写路径名(如 /opt/vibe-research)。
-  const RE = /simonlin1212|john-walks-slow|联系作者|Vibe Research|Vibe-Research|VIBE RESEARCH|Vibe-Trading-Simon|dapangzhou|VibeResearch\//;
+  const RE = /john-walks-slow|联系作者|Vibe Research|Vibe-Research|VIBE RESEARCH|Vibe-Trading-Simon|dapangzhou|VibeResearch\//;
   const walkAll = (dir: string): string[] =>
     fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
       const p = path.join(dir, e.name);

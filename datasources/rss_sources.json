@@ -1,5 +1,5 @@
 {
-  "_comment": "RSS 新闻源清单,移植自 simonlin1212/investment-news 的 sources.json(tier-1 策展源,纯 RSS;2026-08-24 与上游逐字节一致,2026-10-15 起有一处产品自有扩展,见下)。**只移植清单,抓取逻辑是产品自有的 sources/rss.py** —— 上游 v1.0.1-v1.0.3 的抓取端修复不适用,需要跟进的只有清单本身的增删。redline_keywords 供新闻过滤;industries 为行业分组。`sources[].egress: \"cn\"` 是产品自有扩展:标出要从**境内出口**取的源(本机直连是黑洞、而它们是重要一手信源);出口地址由部署侧环境变量 VRA_CN_EGRESS_PROXY 给,**没配 = 这些源照旧直连**(行为与上游一致)。重新同步上游清单时记得把这个字段补回来。漂移对账见 datasources/UPSTREAM.md。",
+  "_comment": "RSS 新闻源清单,移植自 investment-news 的 sources.json(tier-1 策展源,纯 RSS;2026-08-24 与上游逐字节一致,2026-10-15 起有一处产品自有扩展,见下)。**只移植清单,抓取逻辑是产品自有的 sources/rss.py** —— 上游 v1.0.1-v1.0.3 的抓取端修复不适用,需要跟进的只有清单本身的增删。redline_keywords 供新闻过滤;industries 为行业分组。`sources[].egress: \"cn\"` 是产品自有扩展:标出要从**境内出口**取的源(本机直连是黑洞、而它们是重要一手信源);出口地址由部署侧环境变量 VRA_CN_EGRESS_PROXY 给,**没配 = 这些源照旧直连**(行为与上游一致)。重新同步上游清单时记得把这个字段补回来。漂移对账见 datasources/UPSTREAM.md。",
   "fetch": {
     "per_source": 6,
     "timeout": 15,
@@ -734,6 +734,5 @@
     "sportsbook",
     "色情",
     "porn"
-  ],
-  "_origin": "https://github.com/simonlin1212/investment-news"
+  ]
 }

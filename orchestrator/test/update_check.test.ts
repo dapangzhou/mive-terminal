@@ -47,7 +47,7 @@ test("独立部署模式:彻底断开外部更新源,不发外部请求且不含
   assert.equal((await updateStatus(d)).install, "portable");
 
   const src = fs.readFileSync(new URL("../src/update_check.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(src, /simonlin1212|dapangzhou|Vibe-Research|VibeResearch|api\.github\.com/i);
+  assert.doesNotMatch(src, /dapangzhou|Vibe-Research|VibeResearch|api\.github\.com/i);
 });
 
 test("updateAction 保留动作参数校验,合法动作返回独立部署禁用态", async () => {

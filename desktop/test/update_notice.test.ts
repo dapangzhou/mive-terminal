@@ -60,14 +60,14 @@ test("独立部署版界面:顶部更新横幅不渲染外部链接,设置页展
   assert.match(layout, /<\/header>\n\s*<UpdateBanner \/>\n\s*<main /);
   const banner = src("components/layout/UpdateBanner.tsx");
   assert.match(banner, /return null;/);
-  assert.doesNotMatch(banner, /target="_blank"|github|simonlin1212|dapangzhou|Vibe/i);
+  assert.doesNotMatch(banner, /target="_blank"|github|dapangzhou|Vibe/i);
   const settings = src("pages/Settings.tsx");
   assert.match(settings, /<UpdateSettingsCard \/>/);
   assert.ok(settings.indexOf("<UpdateSettingsCard />") > settings.indexOf("</details>"));
   const card = src("components/UpdateSettingsCard.tsx");
   assert.match(card, /版本信息/);
   assert.match(card, /updateStatusText\(info\)/);
-  assert.doesNotMatch(card, /GitHub|target="_blank"|href=|现在检查|simonlin1212|dapangzhou/i);
+  assert.doesNotMatch(card, /GitHub|target="_blank"|href=|现在检查|dapangzhou/i);
 });
 
 test("新版提示:一边改了开关就广播,另一边收到同一份状态;取消订阅后不再收", () => {

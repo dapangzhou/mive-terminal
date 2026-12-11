@@ -8,9 +8,9 @@
 
 | 上游 | 移植自 | 上次核对 | 上游当时最新 | 结论 |
 |---|---|---|---|---|
-| [a-stock-data](https://github.com/simonlin1212/a-stock-data) | **v3.7.0**(既有端点)+ **v3.10.2**(新端点,生成) | **2026-10-14** | v3.10.2(`29b07d2`) | v3.8.0–v3.10.1 新增的 33 个入口已移植(见 ④);v3.10.2 重跑生成脚本,**移植块零改动**,只更新版本标记(见 ⑥) |
-| [global-stock-data](https://github.com/simonlin1212/global-stock-data) | **v2.0.3**(整体) | **2026-10-14** | v2.2.0 | 另已移植 v2.2.0 §2.1 的 Yahoo K 线三处修复(见 ⑦);v2.2.0 新增的 11 个入口 / 2 层(台股、能源)/ 3 家来源(台交所、柜买中心、EIA)与 Form 4 / 13F 解析**尚未移植**,留作后续 |
-| [investment-news](https://github.com/simonlin1212/investment-news) | 源清单(`sources.json`) | 2026-09-07 | v1.0.3 | 发布版本未变；抓取器修复适用性见 ② |
+| a-stock-data | **v3.7.0**(既有端点)+ **v3.10.2**(新端点,生成) | **2026-10-14** | v3.10.2(`29b07d2`) | v3.8.0–v3.10.1 新增的 33 个入口已移植(见 ④);v3.10.2 重跑生成脚本,**移植块零改动**,只更新版本标记(见 ⑥) |
+| global-stock-data | **v2.0.3**(整体) | **2026-10-14** | v2.2.0 | 另已移植 v2.2.0 §2.1 的 Yahoo K 线三处修复(见 ⑦);v2.2.0 新增的 11 个入口 / 2 层(台股、能源)/ 3 家来源(台交所、柜买中心、EIA)与 Form 4 / 13F 解析**尚未移植**,留作后续 |
+| investment-news | 源清单(`sources.json`) | 2026-09-07 | v1.0.3 | 发布版本未变；抓取器修复适用性见 ② |
 
 > **2026-10-10 删掉 8 个和在用源重复的端点**(注册表 179 → 171):港美股报价 `tx_us_quote` `sina_us_quote` `tx_hk_quote` `sina_hk_quote` `em_global_quote`
 > (界面和研究都用 `global_quote_ref`)、`baidu_kline_ma`(A 股日 K 用 `fetch_kline` / `bs_kline_qfq`)、`sina_reports`(研报用 `em_reports`)、
@@ -88,7 +88,7 @@
 ## ③ M37 发布候选对账（2026-09-07）
 
 已实时读取三个官方仓库的 latest Release，以及 a-stock-data 的 CHANGELOG。
-[a-stock-data v3.8.0](https://github.com/simonlin1212/a-stock-data/releases/tag/v3.8.0)
+a-stock-data v3.8.0
 新增指数成分、权重、估值和交易所数据入口；这些属于能力扩充，不是现有 Research 端点依赖升级，
 本轮不把新端点数量写入产品承诺，也不整包覆盖产品已修复的数据层。
 
@@ -97,8 +97,8 @@
 未新增对其他 4/8 开头证券的支持；上游新增接口和宽号段支持仍作为后续扩展项，不能称“全量对齐 v3.8.0”。
 v3.7.1 后缀归一化修复的产品路径对照仍见 ①。
 
-[global-stock-data v2.0.3](https://github.com/simonlin1212/global-stock-data/releases/tag/v2.0.3)
-与 [investment-news v1.0.3](https://github.com/simonlin1212/investment-news/releases/tag/v1.0.3)
+global-stock-data v2.0.3
+与 investment-news v1.0.3
 未出现更新发布；下方源清单逐键一致性是 8 月 24 日历史证据，不冒称本次全量重新抓取。
 
 Research 自身公开 main 本次只读核对为 `09e8404a33ba0d05e036e01207be4701c61d692c`。
@@ -185,9 +185,9 @@ CBOE 波动率指数历史与 VIX 期限结构、FINRA 做空余额（全市场 
 ## 怎么再对一次账
 
 ```bash
-gh release list --repo simonlin1212/a-stock-data --limit 5
-gh release list --repo simonlin1212/global-stock-data --limit 5
-gh release list --repo simonlin1212/investment-news --limit 5
+gh release list --repo a-stock-data --limit 5
+gh release list --repo global-stock-data --limit 5
+gh release list --repo investment-news --limit 5
 ```
 
 比对上表的「移植自」列;有新版本就读 release notes,逐条判断**是否适用于本产品的移植形态**
