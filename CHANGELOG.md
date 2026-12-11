@@ -176,7 +176,7 @@
 
 ## [2.2.2] - 2026-10-18
 
-修 Windows 上的几个问题：深度研究时不停闪黑窗口；没以管理员身份运行时可能启动不了；npm 装的 Claude Code、CodeBuddy 启动不了。闪窗口的修复来自社区 PR #53（感谢 @ruijh）；其余是从 [Vibe AStock v2.1.1](https://github.com/simonlin1212/vibe-astock/releases/tag/v2.1.1) 搬回来的底座修复，其中前 4 个提交来自 vibe-astock PR #22（感谢 @Boomyuan，提交保留原作者署名）。搬回来时的独立审计又发现私密文件收紧漏了两处，这版一起修了。界面和使用方式没有变化。
+修 Windows 上的几个问题：深度研究时不停闪黑窗口；没以管理员身份运行时可能启动不了；npm 装的 Claude Code、CodeBuddy 启动不了。闪窗口的修复来自社区 PR #53（感谢 @ruijh）；其余是从 Vibe AStock v2.1.1 搬回来的底座修复，其中前 4 个提交来自 vibe-astock PR #22（感谢 @Boomyuan，提交保留原作者署名）。搬回来时的独立审计又发现私密文件收紧漏了两处，这版一起修了。界面和使用方式没有变化。
 
 ### 修复
 
