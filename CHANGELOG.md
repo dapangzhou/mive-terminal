@@ -13,21 +13,6 @@
 - **全局 `Cmd+K` 命令面板、移动端底栏与报告导出 / AI 速览**：新增 `CommandPalette`（支持 `Cmd+K`/`/` 唤起、板块/页面直达、A/HK/US 代码跳转与主题/隐私快捷开关）；在 `Layout.tsx` 补齐 `<768px` 移动端 4 键底部固定导航；在 `DailyReview.tsx`（连板股）与 `Watchlist.tsx`（自选股）接入 `✦ AI 速览` 草稿按钮；在 `Research.tsx` 与 `Debate.tsx` 新增 `导出 .md`、`打印 / PDF` 与 `index.css` 打印排版规则。
 - **有色关键资源板块、多股横向 PK 与 Tripwire 条件告警**：将 `sectors.json` 中的 `resources` 升级为 `有色与关键资源` 已核验板块（6 节点）并配齐 5 栏专属研究提示词及 `CommodityChainCard` 产业链期货与基差面板；新增 `StockComparePanel` 在自选股与候选池支持最多 4 只横向估值 PK 与 `✦ AI 横向 PK`；全栈打通 `tripwires`（价格/涨跌幅四条件、`4h` 冷却、调度巡检、`/inbox` 及飞书/企微/钉钉群机器人推送，`/view/tripwires` 严格受敏感视图管理员闸门保护）。
 
-## 站点定制 · 2026-11-24（原作者信息全量清洗与 Mive Terminal 品牌重塑；mive.top 部署定制，未随上游发版）
-
-全量清除站内原作者标识、仓库外链与旧品牌命名，将全站统一重塑为 `Mive Terminal`。上游语义版本号仍保持 `2.2.7`。
-
-### 变更要点
-
-- **品牌视觉与图形资产重塑**：重绘几何 `M` 棱镜徽标，替换 `desktop/public/{favicon.ico,icon-192.png,apple-touch-icon.png,og-cover.png}` 并为 `index.html` 与 `manifest.webmanifest` 追加 `?v=20261124b` 缓存穿透参数；重写 `BrandMark.tsx` 为几何 `M` 棱镜内联 SVG。
-- **彻底断开上游更新通道与后端品牌升级**：重写 `orchestrator/src/update_check.ts` 为独立部署禁用态（0 外部 GitHub 请求），移除 `.local/update.json` 与 `simonlin1212`/`dapangzhou` 引用；升级 AI 系统提示词、运行页面标题、日志提示、`package.json` 作者信息，并将 `ui_boundary.test.ts` 升级为前后端全量原作者与旧品牌零残留棘轮。
-- **前端与五大静态子站及历史归档清洗**：完成 `desktop/src/`、`desktop/index.html`、`shareCard.ts`（`由 Mive Terminal 生成 · mive.top`）、`UpdateBanner.tsx`、`UpdateSettingsCard.tsx` 以及 `/global-news/`（63 份）、`/radar/`（521 份 + 400 份 reports）、`/close-review/`（23 份）、`/astock/`（`sh` 596 份清洗并同步 152 份）、`/xuanxue/`（模板与「公有领域」重构重发布）全量清洗与旧 `.gz`/`.br` 清除。
-
-### 测试与验收
-
-- `desktop` `typecheck` 与全量 `npm test` **470/470** 通过；`orchestrator` `typecheck` 与全量 `npm test` **1413 项（1405 通过 / 8 跳过 / 0 失败）**；`ui_boundary.test.ts` 全域原作者与旧品牌零残留棘轮通过。
-- 线上复验：`desktop/dist` 及五大静态子站磁盘与线上 HTTP 200 抽检零旧品牌/作者残留（仅 `/api/product` 配置源名单保留内部文件名 `vibe-research.config.json`）；4 项新图形资产线上 MD5 与本地一致；`/api/update` 固定返回禁用态（`enabled:false, env_disabled:true, latest:null`）；`POST /api/chat/stream` AI 身份流式自述返回 `Mive Terminal`；真机浏览器浅/深两态及静态子站控制台 0 报错、0 失败请求。
-
 ## 站点定制 · 2026-11-24（全站安全加固、红涨绿跌统一、三态主题与跨站顶栏美化；mive.top 部署定制，未随上游发版）
 
 对 `https://mive.top/` 主站 SPA、五大静态报告子站及 API 边界执行全站审计与视觉/交互升级。上游版本仍为 2.2.7。
@@ -60,20 +45,6 @@
 
 - 后端全套 1421 项 1413 过 8 跳过 0 失败；desktop 470/470；类型检查与构建退出码 0；线上 quota=0/0、24001 字按新上限拦截、13000 字正常回答；真机 2/2。
 
-## 站点定制 · 2026-11-14（保留更新通道指向上游；部署方决定，未随上游发版）
-
-按部署方决定，撤销同日「原作者信息清洗」中对更新通道的改动：更新通道保留指向上游原作者仓库，卜卦知识库的作者链接清洗保留。
-
-### 变更
-
-- **更新通道恢复上游**：`update_check.ts` 三常量恢复 `simonlin1212/Vibe-Research`；顶部新版横幅与设置页「新版提示」卡恢复「看看更新了什么」外链；移除 `VRA_UPDATE_CHECK=0` 重新启用联网检查。
-- **保留知识库清洗**：`xuanxue/yijing_kb.json` 仍不含 `john-walks-slow/open-iching` 链接。
-- **作者棘轮收窄**：只守前端 / 静态件 / 构建产物里的知识库整理者链接与「联系作者」，不约束后端更新通道对上游的运行时引用。
-
-### 测试
-
-- 后端全套 1421 项 1413 过 8 跳过 0 失败；desktop 470/470；类型检查与构建退出码 0；更新接口 `env_disabled:false` 且 `latest.url` 指向上游；真机 4/4（设置卡重新启用）。
-
 ## 站点定制 · 2026-11-14（后台数据优化：快照缓存 / 运维巡检 / 导出 / 研究钻取；mive.top 部署定制，未随上游发版）
 
 后台数据面板提速并增加运维与导出能力。上游版本仍为 2.2.7。
@@ -92,21 +63,6 @@
 ### 测试
 
 - 新增 `admin_ops_cache.test.ts` 8 条、`admin_page.test.ts` 4 条；后端全套 1421 项 1413 过 8 跳过 0 失败；desktop 471/471；类型检查与构建退出码 0；10 页面 200；真机 15/15（详见 README 最近本机验收记录）。
-
-## 站点定制 · 2026-11-14（原作者信息清洗；mive.top 部署定制，未随上游发版）
-
-清除网站呈现与公开可抓取内容里的原作者信息：更新通道不再指向原作者仓库，卜卦知识库不再携带整理者仓库链接。上游版本仍为 2.2.7。
-
-### 变更
-
-- **更新通道改指产品自有仓库**：`update_check.ts` 的 releases / releases-list / release-page 三个常量由 `simonlin1212/Vibe-Research` 改为 `dapangzhou/Vibe-Research`（与 README clone 地址、前端测试 mock 同口径）；顶部新版横幅与设置页「新版提示」卡的「看看更新了什么」外链整条移除，只留版本文案与升级步骤。本部署设 `VRA_UPDATE_CHECK=0` 关闭联网检查，并清空 `.local/update.json` 里缓存的上游 release 信息。
-- **卜卦知识库去作者仓库链接**：`xuanxue/yijing_kb.json` 的 classicsSources 与说卦 sourceUrl 原含 `john-walks-slow/open-iching` 链接；改源链 `build_classics.js` 后重建发布（site/、public/、dist/ 含 .gz/.br），来源表述改为《周易》十翼通行本（公共领域经典传注）+ 中文维基文库核验源。重建前后逐字段 diff 仅 4 处来源/时间戳差异，卦爻辞、传注、卦例、评分未动。
-- **保留**：第三方库许可证声明（法律要求）、新闻内容同名人物与来源名、股票名、仓库文档里的上游历史署名。
-
-### 测试
-
-- 新增棘轮：`ui_boundary.test.ts`「站点不携带原作者标识」全文扫描 desktop/src、public、dist；`update_notice.test.ts`「新版提示不挂外部发布页链接」，旧外链 rel 断言随行为更新。
-- 后端全套 1413 项：1405 通过、8 跳过、0 失败；desktop 467/467；类型检查与生产构建退出码 0；9 个页面 / 目录 200；真机验收 13/13（详见 README 最近本机验收记录）。
 
 ## 站点定制 · 2026-11-14（全站 AI 流式输出与提速；mive.top 部署定制，未随上游发版）
 

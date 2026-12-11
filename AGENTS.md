@@ -165,7 +165,6 @@ Python 用安装时建的虚拟环境；mypy 的安装与约定见 [`docs/develo
 
 ### 6.5 对外内容与社交资料
 
-- 对外身份以仓库主人当前公开资料为准:GitHub [`dapangzhou`](https://github.com/dapangzhou),产品站点 `https://mive.top/`;
-  不再维护原作者的社交渠道与封面规范。
+- 对外身份以仓库主人当前公开资料为准:GitHub [`dapangzhou`](https://github.com/dapangzhou),产品站点 `https://mive.top/`。
 - Star 数属于实时数据:写 README 或官网前重新查询 GitHub;可以展示稳定的整数档,不得把旧快照写成当前精确值。
 - 对外内容保留「不卖课,不收徒」的边界(如适用)。

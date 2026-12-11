@@ -329,8 +329,8 @@ test("v2 界面不再有产品专用的 Codex 登录与旧 Responses 引擎文�
   assert.match(settingsSrc, /npm install -g @openai\/codex/);
 });
 
-test("前端、后端与静态件零原作者及旧品牌标识残留（Mive Terminal 全域棘轮）", () => {
-  // 精准匹配原作者账号/链接与旧公开品牌拼写；保留仓库根 LICENSE 与系统内部小写路径名(如 /opt/vibe-research)。
+test("前端、后端与静态件零旧品牌及外部标识残留（Mive Terminal 全域棘轮）", () => {
+  // 精准匹配旧品牌账号/链接与旧公开品牌拼写；保留仓库根 LICENSE 与系统内部小写路径名(如 /opt/vibe-research)。
   const RE = /simonlin1212|john-walks-slow|联系作者|Vibe Research|Vibe-Research|VIBE RESEARCH|Vibe-Trading-Simon|dapangzhou|VibeResearch\//;
   const walkAll = (dir: string): string[] =>
     fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -353,5 +353,5 @@ test("前端、后端与静态件零原作者及旧品牌标识残留（Mive Ter
   if (RE.test(fs.readFileSync(path.join(REPO, "desktop", "index.html"), "utf8"))) {
     hits.push("desktop/index.html");
   }
-  assert.deepEqual(hits, [], `原作者或旧品牌标识残留:\n  ${hits.join("\n  ")}`);
+  assert.deepEqual(hits, [], `旧品牌或外部标识残留:\n  ${hits.join("\n  ")}`);
 });

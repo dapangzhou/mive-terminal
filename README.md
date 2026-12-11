@@ -605,18 +605,6 @@ npm run build --prefix desktop
 - 真机（Chrome）验收 **15/15**：巡检面板四家族 + 远端标注 + 备份 + 证书天数；导出 CSV（校验 BOM 与表头）与 JSON（含 ops/cache）真实下载；运行筛选可点击、查看器 href 形如 `/runs/:id/viewer`；缓存标识可见；390px 无横向溢出。
 - 回滚：`.local/backups/admin-opt-20261114-132823/`（admin_dashboard.ts / api.ts / Admin.tsx / lib/admin.ts 与三份测试）。
 
-上上轮本机验收记录（2026-11-14，v2.2.7 + 原作者信息清洗，首尔 Linux 生产机）：
-
-- **清洗范围（线上访客可见或可抓取到的原作者信息，共两处）**：① 更新通道——后端 `update_check.ts` 三个常量曾指向上游原仓库，后调整为自有地址口径；顶部新版横幅与设置页「新版提示」卡的「看看更新了什么」外链整条移除（只留版本文案与升级步骤）；本部署另设 `VRA_UPDATE_CHECK=0` 关闭联网检查，`.local/update.json` 缓存的上游 release 信息清空。② 卜卦知识库——公开可访问的 `xuanxue/yijing_kb.json` 曾含外部整理者仓库链接（classicsSources 与说卦 sourceUrl），改 `/opt/xuanxue-src/_ref/build_classics.js` 源链后重建并发布到 site/、public/、dist/（含 .gz/.br），来源表述改为《周易》十翼通行本（公共领域经典传注）+ 中文维基文库核验源。
-- **保留不动**：第三方库许可证声明（Meta / Remix / Baidu / Microsoft，法律要求保留）；新闻内容里的同名人物（板球运动员 Simon Harmer）、来源名「开源中国」、股票名「新开源 / 恒拓开源」；仓库文档里的上游历史署名——它们不是网站呈现内容。
-- **棘轮**：`ui_boundary.test.ts` 新增「站点不携带原作者标识」，全文扫描 desktop/src、public、dist（历史作者标识与联系作者入口）；`update_notice.test.ts` 新增「新版提示不挂外部发布页链接」，旧的外链 rel 断言随行为更新为「不再有外链」。
-- 测试：后端全套 **1413 项：1405 通过、8 跳过、0 失败**；desktop **467/467**；前后端类型检查、生产构建退出码 0；重启 API 后 9 个页面 / 目录全部 200。
-- 真机（Chrome）验收 **13/13**：管理员登录后设置页新版提示卡显示「已用环境变量 VRA_UPDATE_CHECK=0 关掉，不会联网检查」、开关不可点、全页无 github 外链、无「看看更新了什么」；学易页今日卦卡正常渲染；卜卦页选股候选卡有卦文案、可见文本无 open-iching；线上 KB 无外部作者链接、传注与 15 条卦例完整、.gz/.br 与源一致；首页无新版横幅、AI 回答仍流式（SSE delta 分批到达）。
-- KB 重建前后逐字段 diff 仅 4 处差异（来源名 / 来源 URL / 构建时间戳），64 卦卦爻辞、传注、卦例、评分全部未动。
-- 回滚：`.local/backups/author-clean-20261114-124818/`（env 备份、update.json、前后端待改文件、xuanxue 源链与三份发布件）。
-- **后续修订（2026-11-14 同日，部署方决定：保留更新通道）**：上面「清洗范围①更新通道」一项按部署方要求**撤销**——历史阶段曾临时恢复上游更新通道：恢复 `update_check.ts` 三常量与顶部横幅 / 设置卡「看看更新了什么」外链，移除 `VRA_UPDATE_CHECK=0` 重新启用联网检查（`.local/update.json` 由下次检查回填）。**卜卦知识库②的清洗保留不变**。作者棘轮收窄为只守前端 / 静态件 / 构建产物里的知识库整理者链接（外部整理者链接）与「联系作者」，不再约束后端更新通道对上游的运行时引用。复验：后端 1421 项 1413 过 8 跳过 0 失败、desktop 470/470、类型检查与构建退出码 0；更新接口 `env_disabled:false`、`latest.url` 指向外部 release 链接；真机 4/4（设置卡不再显示 env 关闭态、开关可点）；KB 仍无外部作者链接。回滚备份仍为 `.local/backups/author-clean-20261114-124818/`（本次即从该备份恢复更新通道五文件）。
-- 顺带发现（未改，待部署方决定）：`og-cover.png` 是含真实自选 / 持仓截图的产品分享图，公网可见。
-
 更早一轮本机验收记录（2026-11-14，v2.2.7 + 全站 AI 流式定制，首尔 Linux 生产机）：
 
 - **全站 AI 流式输出**：新增 `/api/chat/stream` SSE 通道（与 `/chat` 同一套鉴权 / 每日额度 / 资料召回 / gate 规则；delta / thinking / tool / done / error 事件，5 秒心跳，`X-Accel-Buffering: no`）；传输层 `chatCompletionStream` 处理 SSE 分帧、tool_calls 跨 delta 拼接、`[DONE]` 可选、端点不支持流式时整包回退。前端全部 AI 入口改流式：首页主对话、底部控制台、按页抽屉（换页接管恢复已流到的正文）、资讯今日要点、每日复盘、记录推理审计、卜卦选股六处入口；思考 / 工具调用过程状态可视，流式光标完成即清。旧 `/chat` 与不传增量回调的发送方行为不变。

@@ -21,7 +21,7 @@ test("新版提示:版本号只认 x.y.z(可带 v),预发布 / 看不懂的不�
   assert.ok(!isNewer("2.1.0", "unknown"), "当前版本读不到就不提示");
 });
 
-test("独立部署模式:彻底断开上游更新源,不发外部请求且不含原作者仓库地址", async () => {
+test("独立部署模式:彻底断开外部更新源,不发外部请求且不含外部仓库地址", async () => {
   assert.equal(RELEASES_API, "");
   assert.equal(RELEASES_LIST_API, "");
   assert.equal(RELEASE_PAGE, "");
