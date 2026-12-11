@@ -43,41 +43,45 @@ Mive Terminal 是一个 A 股、美股、港股的投研工作台。打开先看
 
 ## 界面预览
 
-![深色首页：指数、自选、持仓与对话区](assets/screenshots/2026-10-10/home-dark.png)
+![深色首页：AI 对话区、大盘与全球指数、独立实时站点入口](assets/screenshots/2026-12-11/home-dark.png)
 
 <details>
 <summary>浅色主题</summary>
 
-![浅色首页：指数、自选、持仓与对话区](assets/screenshots/2026-10-10/home-light.png)
+![浅色首页：AI 对话区、大盘与全球指数、独立实时站点入口](assets/screenshots/2026-12-11/home-light.png)
 
 </details>
 
-首页先看指数、自选和持仓，往下是和 AI 的对话，最下面按 6 个一级栏目进入各个功能；左侧栏目默认常驻展开，可以收起。
+首页打开就是和 AI 的对话区，往下是大盘与全球指数，再往下按「独立实时站点」「研究工具」两段进入各功能；左侧栏目默认常驻展开，可以收起。
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/daily-review.png" alt="每日复盘"><br><b>每日复盘</b>：涨跌面、量能、连板高度、两融、主要指数的中长期位置</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/stock-overview.png" alt="个股深挖 · 概览"><br><b>个股深挖 · 概览</b>：K 线（可切复权）、财报前瞻与复盘、事件回看</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/daily-review.png" alt="每日复盘"><br><b>每日复盘</b>：涨跌面、两市成交额、涨停与连板高度、两融、主要指数的中长期位置</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/close-review.png" alt="收盘复盘"><br><b>收盘复盘</b>：每日 15:35 / 18:45 定时收盘归档，含触发信号、数据质量与历史归档表</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/research-report.png" alt="六阶段研究报告"><br><b>六阶段研究报告</b>：正文里的数字带证据或计算编号，右侧证据附录能回查到原始数据</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/sectors.png" alt="产业研究"><br><b>产业研究</b>：20 个板块，每个配一组分步研究提示词</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/stock-overview.png" alt="个股深挖 · 概览"><br><b>个股深挖 · 概览</b>：K 线（可切周期与复权）、财报前瞻与复盘、事件回看</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/sectors.png" alt="产业研究"><br><b>产业研究</b>：20 个板块，每个配一组分步研究提示词</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/intel.png" alt="资讯雷达"><br><b>资讯雷达</b>：12 个行业的公开信源，近 3 天资讯</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/signals.png" alt="产业信号"><br><b>产业信号</b>：GPU 租金一年走势与现货价</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/intel.png" alt="资讯雷达"><br><b>资讯雷达</b>：90 个公开信源、近 3 天资讯，按行业分类</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/candidates.png" alt="候选池"><br><b>候选池</b>：按条件逐只核对指数成分股，只排除、不排名</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/holdings.png" alt="我的持仓（示例数据）"><br><b>我的持仓（示例数据）</b>：按交易流水算持仓、成本和盈亏，持仓体检提示集中度</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/calendar.png" alt="事件日历"><br><b>事件日历</b>：自选和持仓的除权、财报预约，加上自己写的裁决点</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/debate.png" alt="多空辩论"><br><b>多空辩论</b>：同一份客观数据让多方与空方互相质疑，产出分歧点与验证清单</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/backtest.png" alt="回测"><br><b>回测</b>：用对话描述想法，Agent 补齐条件、选工具、执行回测</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/candidates.png" alt="候选池"><br><b>候选池</b>：按条件逐只核对指数成分股，只排除、不排名</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/connect-ai.png" alt="接入 AI"><br><b>接入 AI</b>：第一次打开时选订阅或模型 API</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/global-news.png" alt="全球新闻"><br><b>全球新闻</b>：早报主线与五分钟速览，按板块归类</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/us-radar.png" alt="美股雷达"><br><b>美股雷达</b>：系统性风险提示、宽度溢价、期限利差、VIX 与信用指标</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/astock-intraday.png" alt="A股盘中"><br><b>A股盘中</b>：盘中每 15 分钟快照，保留当日与历史时间线</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/xuanxue.png" alt="卜卦选股"><br><b>卜卦选股</b>：梅花易数 · 体用五行 · 三面定夺，传统文化研究、非投资建议</td>
 </tr>
 </table>
 
-截图拍摄于 2026-10-10（开发版，休市），使用单独的演示工作区，未接入 AI。自选、持仓、论点和判据是为截图录入的示例数据，不是真实持仓；研究报告是 2026-10-08 开发验证时跑完的一份报告，原样展示；其余都是拍摄时页面取到的公开数据。截图只展示界面，不构成投资建议（[截图说明](assets/screenshots/2026-10-10/README.md)）。
+截图拍摄于 2026-12-11（盘中），取自公开部署站点的访客视角：未登录、未接入 AI。页面上的行情、资讯、榜单都是拍摄时站点取到的公开数据；「个股深挖」选了贵州茅台（600519）作演示，「候选池」跑了一次核对。访客看不到自选、持仓或研究记录，截图里不含任何账号或私人数据。截图只展示界面，不构成投资建议（[截图说明](assets/screenshots/2026-12-11/README.md)）。
 
 ## 功能
 

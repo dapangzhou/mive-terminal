@@ -43,41 +43,45 @@ The product UI is in Chinese.
 
 ## Screenshots
 
-![Dark home page: indices, watchlist, holdings, and chat](assets/screenshots/2026-10-10/home-dark.png)
+![Dark home page: AI chat, global indices, and live-site entries](assets/screenshots/2026-12-11/home-dark.png)
 
 <details>
 <summary>Light theme</summary>
 
-![Light home page: indices, watchlist, holdings, and chat](assets/screenshots/2026-10-10/home-light.png)
+![Light home page: AI chat, global indices, and live-site entries](assets/screenshots/2026-12-11/home-light.png)
 
 </details>
 
-The home page opens with indices, your watchlist, and holdings, then the AI chat, then links into each feature grouped by six primary sections. The sidebar stays expanded by default and can be collapsed.
+The home page opens with the AI chat, then global indices, then entries into each feature grouped under "live sites" and "research tools". The sidebar stays expanded by default and can be collapsed.
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/daily-review.png" alt="Daily review"><br><b>Daily review</b>: breadth, turnover, limit-up streaks, margin balance, and where the main indices sit over the longer term</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/stock-overview.png" alt="Stock deep dive · overview"><br><b>Stock deep dive · overview</b>: K-line with adjustable price adjustment, earnings preview and look-back, event look-back</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/daily-review.png" alt="Daily review"><br><b>Daily review</b>: breadth, turnover, limit-up streaks, margin balance, and where the main indices sit over the longer term</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/close-review.png" alt="Close review"><br><b>Close review</b>: an archive built at 15:35 and 18:45 each day, with triggered signals, data quality, and the history table</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/research-report.png" alt="Six-stage research report"><br><b>Six-stage research report</b>: every number in the text carries an evidence or calculation ID; the evidence appendix on the right traces back to the raw data</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/sectors.png" alt="Industry research"><br><b>Industry research</b>: 20 sectors, each with a set of step-by-step research prompts</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/stock-overview.png" alt="Stock deep dive · overview"><br><b>Stock deep dive · overview</b>: K-line with adjustable period and price adjustment, earnings preview and look-back, event look-back</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/sectors.png" alt="Industry research"><br><b>Industry research</b>: 20 sectors, each with a set of step-by-step research prompts</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/intel.png" alt="Intelligence radar"><br><b>Intelligence radar</b>: public sources across 12 industries, last 3 days</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/signals.png" alt="Industry signals"><br><b>Industry signals</b>: GPU rental rates over the past year and current spot prices</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/intel.png" alt="Intelligence radar"><br><b>Intelligence radar</b>: 90 public sources, last 3 days of news, grouped by industry</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/candidates.png" alt="Candidate screen"><br><b>Candidate screen</b>: checks index constituents one by one against your conditions; it filters out, it does not rank</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/holdings.png" alt="Holdings (demo data)"><br><b>Holdings (demo data)</b>: positions, cost, and P&amp;L computed from the transaction log; the portfolio checkup flags concentration</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/calendar.png" alt="Event calendar"><br><b>Event calendar</b>: ex-dividend dates and scheduled earnings for your watchlist and holdings, plus the decision points you wrote</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/debate.png" alt="Long-short debate"><br><b>Long-short debate</b>: the same objective data is argued from both sides, producing points of disagreement and a verification list</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/backtest.png" alt="Backtest"><br><b>Backtest</b>: describe the idea in chat; the Agent fills in the conditions, picks the tools, and runs the backtest</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/candidates.png" alt="Candidate screen"><br><b>Candidate screen</b>: checks index constituents one by one against your conditions; it filters out, it does not rank</td>
-<td width="50%" valign="top"><img src="assets/screenshots/2026-10-10/connect-ai.png" alt="Connect AI"><br><b>Connect AI</b>: pick a subscription or model API on first launch</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/global-news.png" alt="Global news"><br><b>Global news</b>: the morning brief's main thread and a five-minute scan, grouped by section</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/us-radar.png" alt="US market radar"><br><b>US market radar</b>: systemic-risk flag, breadth premium, term spread, VIX, and credit indicators</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/astock-intraday.png" alt="A-share intraday"><br><b>A-share intraday</b>: a snapshot every 15 minutes during the session, with the day's and history's timeline</td>
+<td width="50%" valign="top"><img src="assets/screenshots/2026-12-11/xuanxue.png" alt="Divination screen"><br><b>Divination screen</b>: plum-blossom numerology, five-element use, three-sided reading — cultural research, not investment advice</td>
 </tr>
 </table>
 
-Captured on October 10, 2026 from the development build (market closed), in a separate demo workspace with no AI connected. The watchlist, holdings, thesis, and criteria are demo entries made for these screenshots, not a real portfolio; the research report is one completed during development testing on October 8, 2026, shown as is; everything else is public data the pages fetched at capture time. The screenshots only show the interface and are not investment advice. See [capture notes](assets/screenshots/2026-10-10/README.md).
+Captured on December 11, 2026 (market open) from the public deployment as a visitor: not signed in, no AI connected. Quotes, news, and rankings are public data the pages fetched at capture time; the stock deep dive uses Kweichow Moutai (600519) as the demo symbol and the candidate screen shows one completed check. Visitors cannot see any watchlist, holdings, or research records, and the screenshots contain no account or private data. The screenshots only show the interface and are not investment advice. See [capture notes](assets/screenshots/2026-12-11/README.md).
 
 ## Features
 
