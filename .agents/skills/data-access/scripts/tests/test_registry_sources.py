@@ -278,12 +278,19 @@ def test_daily_dragon_tiger_pages_through_and_keeps_both_ends(monkeypatch):
     assert miss["net_buy_wan"] is None and miss["buy_wan"] is None and miss["turnover_pct"] is None, "源没给的数不写 0"
     got = mappers.em_daily_dragon_tiger(res, _ctx(market="CN", symbol=""))
     nets = [e for e in got["evidence"] if e["field"] == "dragon_tiger_market_net_buy"]
-    assert len(nets) == 100 and min(e["value"] for e in nets) == -90000.0, "净卖出最多的那条要在逐条里"
-    assert max(e["value"] for e in nets) == 519.0
+    assert len(nets) == 521, "默认必须返回全部有净额的记录，不能再截成 100 条"
+    assert min(e["value"] for e in nets) == -90000.0 and max(e["value"] for e in nets) == 519.0
     one = {e["field"]: e for e in got["evidence"] if not e.get("record_key")}
-    assert one["dragon_tiger_market_count"]["value"] == 522 and "最大的 50 条和最小的 50 条" in one["dragon_tiger_market_count"]["note"]
+    assert one["dragon_tiger_market_count"]["value"] == 522 and one["dragon_tiger_market_count"].get("note") is None
     assert one["dragon_tiger_market_stocks"]["value"] == 521 and one["dragon_tiger_market_stocks"]["unit"] == "只", "只数按全量去重"
     assert got.get("status") != "partial"
+
+    # 显式 limit 仍保留「两头各留一半」，避免其他调用方一次拿过多逐行证据
+    limited = mappers.em_daily_dragon_tiger(res, _ctx(market="CN", symbol="", args={"limit": 100}))
+    limited_nets = [e for e in limited["evidence"] if e["field"] == "dragon_tiger_market_net_buy"]
+    assert len(limited_nets) == 100 and min(e["value"] for e in limited_nets) == -90000.0
+    limited_one = {e["field"]: e for e in limited["evidence"] if not e.get("record_key")}
+    assert "最大的 50 条和最小的 50 条" in limited_one["dragon_tiger_market_count"]["note"]
 
 
 def test_daily_dragon_tiger_marks_partial_when_pages_run_out(monkeypatch):

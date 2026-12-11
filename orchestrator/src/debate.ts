@@ -88,6 +88,7 @@ export interface DebateState {
  * 存一份就多一处能和真相不一致的地方(而不一致时,看的人只会信那份存下来的)。
  */
 interface Session extends Omit<DebateState, "outcome"> {
+  ownerId?: string;
   dossier: string;
   /**
    * 创建这场辩论时的 AI 来源指纹。只存不可逆摘要，不存 provider 配置或 key；
@@ -213,6 +214,8 @@ export function startDebate(req: {
   depth?: string;
   /** 服务层生成的 AI 来源摘要；Core 不解释它，只保证后续推进不换源。 */
   sourceFingerprint?: string;
+  /** 多租户隔离归属标识 */
+  ownerId?: string;
 }): DebateState {
   // 拒绝同名覆盖，包括尚未推进/已经完成的场次；重开必须使用新的 id。
   if (sessions.has(req.id)) throw new DebateError("debate_exists", "这个辩论编号已存在，请使用新的编号重开");
@@ -238,6 +241,7 @@ export function startDebate(req: {
     stages: pickStages(def, req.depth).map((st) => ({ id: st.id, label: st.label, status: "pending" as const, text: "" })),
     done: false,
     dossier: text,
+    ...(req.ownerId ? { ownerId: req.ownerId } : {}),
     ...(req.sourceFingerprint ? { sourceFingerprint: req.sourceFingerprint } : {}),
     lastUsed: Date.now(),
   };
@@ -250,13 +254,15 @@ export function startDebate(req: {
 export type ChatFn = (message: string, session: string, signal?: AbortSignal) => Promise<string>;
 
 export async function advanceDebate(
-  opts: { repoRoot: string; dataRoot?: string; python?: string; signal?: AbortSignal },
-  req: { id: string; sourceFingerprint?: string },
+  opts: { repoRoot: string; dataRoot?: string; sessionRoot?: string; python?: string; signal?: AbortSignal },
+  req: { id: string; sourceFingerprint?: string; ownerId?: string },
   chat?: ChatFn,
 ): Promise<DebateState> {
   if (opts.signal?.aborted) throw new DebateError("cancelled", "辩论请求已取消");
   const s = sessions.get(String(req.id));
-  if (!s) throw new DebateError("unknown_debate", "没有这场辩论(可能已超时清掉),重开一场");
+  if (!s || (req.ownerId !== undefined && (s.ownerId ?? "local") !== req.ownerId)) {
+    throw new DebateError("unknown_debate", "没有这场辩论(可能已超时清掉),重开一场");
+  }
   if (s.sourceFingerprint !== req.sourceFingerprint) {
     throw new DebateError("debate_source_changed", "这场辩论创建后 AI 来源已经变化，请使用当前 AI 重新开一场");
   }
@@ -368,9 +374,11 @@ export async function advanceDebate(
   return project(s);
 }
 
-export function getDebate(id: string): DebateState | null {
+export function getDebate(id: string, ownerId?: string): DebateState | null {
   const s = sessions.get(String(id));
-  return s ? project(s) : null;
+  if (!s) return null;
+  if (ownerId !== undefined && (s.ownerId ?? "local") !== ownerId) return null;
+  return project(s);
 }
 
 /** 对外只给状态,不外传资料包原文(很长,界面也用不上) */

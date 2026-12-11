@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -14,7 +15,11 @@ import { FINANCE_PLUGIN } from "../src/finance/plugin.ts";
 import { complianceGate } from "../src/gate.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PYTHON = process.env.VRA_PYTHON ?? "python3";
+/** 解释器:VRA_PYTHON → 仓库 .venv → 上一级 .venv(开发布局)→ python3
+ *  (2026-10-24 修:系统 python3 没装 pandas 等依赖,-m backtest.* 会整包 Traceback) */
+const PYTHON = process.env.VRA_PYTHON?.trim()
+  || [path.join(REPO, ".venv", "bin", "python"), path.join(REPO, "..", ".venv", "bin", "python")].find((p) => fs.existsSync(p))
+  || "python3";
 
 function strings(v: unknown): string[] {
   if (typeof v === "string") return [v];

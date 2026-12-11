@@ -13,12 +13,13 @@ import { aiGuard, aiLimits, aiUsageSummary, assertDay, clientIp, dayKey, isAiRou
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vra-usage-guard-"));
 
-test("AI 路由识别:消耗模型额度的写路由算,纯取数不算", () => {
+test("AI 路由识别:会调模型的写路由算,确定性取数/工具不算", () => {
   for (const p of ["/chat", "/tasks", "/tasks/resume", "/research", "/debate", "/debate/x/advance",
-    "/translate-headlines", "/guided-tool/why-move", "/llm-probe", "/import", "/tool/calc"]) {
+    "/translate-headlines", "/guided-tool/why-move", "/llm-probe", "/import"]) {
     assert.ok(isAiRoute(p), `${p} 应当算 AI 路由`);
   }
-  for (const p of ["/page/review", "/fetch", "/product", "/runs", "/ledger", "/endpoints", "/reports"]) {
+  for (const p of ["/page/review", "/fetch", "/product", "/runs", "/ledger", "/endpoints", "/reports",
+    "/tool/kline", "/tool/calc", "/tool/backtest"]) {
     assert.ok(!isAiRoute(p), `${p} 不该算 AI 路由`);
   }
 });
@@ -114,6 +115,26 @@ test("🔴 被护栏拒绝的请求不计配额(2026-10-16 全检一遗留项):�
     recordAiCall(root2, "a", "/chat", 200, 5);
     assert.equal(aiGuard(root2, "a", env).ok, false, "第二次真调用后应达到上限");
     fs.rmSync(root2, { recursive: true, force: true });
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("🔴 确定性工具的历史记账不占 AI 额度(2026-10-27 线上回归)", () => {
+  const root = tmp();
+  const env = { VRA_AI_DAILY_LIMIT_PER_IP: "2", VRA_AI_DAILY_LIMIT_TOTAL: "0" } as NodeJS.ProcessEnv;
+  try {
+    const day = dayKey();
+    fs.mkdirSync(path.join(root, "usage"), { recursive: true });
+    const at = new Date().toISOString();
+    const rows = [
+      { at, ip: "a", route: "/tool/kline", status: 200, ms: 1 },
+      { at, ip: "a", route: "/tool/kline", status: 200, ms: 1 },
+      { at, ip: "a", route: "/tool/kline", status: 200, ms: 1 },
+      { at, ip: "a", route: "/chat", status: 200, ms: 1 },
+    ];
+    fs.writeFileSync(path.join(root, "usage", `ai-usage-${day}.log`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    assert.equal(aiGuard(root, "a", env).ok, true, "3 条旧工具行不占额度;只剩 1 条 chat < 2");
+    recordAiCall(root, "a", "/chat", 200, 1);
+    assert.equal(aiGuard(root, "a", env).ok, false, "第二条真实 AI 调用才到上限");
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

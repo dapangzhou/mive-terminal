@@ -21,6 +21,8 @@ export interface AssistantTool {
   run: (args: never, signal: AbortSignal) => unknown | Promise<unknown>;
   /** 这次调用用到了什么来源(界面「本轮来源」用);失败时 result 是 undefined。不提供 = 这个工具不算来源 */
   cite?: (args: never, result: unknown) => ToolCite | null | undefined;
+  /** 带副作用或需串行确认的工具设为 true，在多工具轮中不并发执行 */
+  serial?: boolean;
 }
 
 /** 一次调用用到的来源。只放展示字段:不放本机路径、令牌、原始结果 */
@@ -98,12 +100,12 @@ function citeOf(tool: AssistantTool | undefined, args: unknown, result: unknown)
 }
 
 /** 每轮最多执行几次工具 */
-export const MAX_TOOL_CALLS_PER_TURN = 30;
+export const MAX_TOOL_CALLS_PER_TURN = 60;
 /** 单次结果的缺省上限(字符)。超了不截断(坏 JSON 只会更糊涂),而是告诉模型缩小范围 */
-export const MAX_TOOL_RESULT_CHARS = 120_000;
+export const MAX_TOOL_RESULT_CHARS = 240_000;
 
 export type ToolCallOutcome =
-  | { kind: "result"; isError: boolean; text: string }
+  | { kind: "result"; isError: boolean; text: string; receipt?: ToolReceipt }
   /** 上一个调用还没结束 —— 只会出现在 HTTP 桥上(进程内循环天然逐个执行) */
   | { kind: "busy" }
   /** 本轮工具次数已用完 */
@@ -129,19 +131,21 @@ export interface ToolExecutor {
 const FAILURE_TEXT = "工具执行失败或参数不合法，请核对输入后重试；不得将失败当作没有数据。";
 
 export function createToolExecutor(tools: AssistantTool[], signal: AbortSignal,
-  opts: { maxResultChars?: number } = {}): ToolExecutor {
+  opts: { maxResultChars?: number; maxConcurrency?: number } = {}): ToolExecutor {
   const receipts: ToolReceipt[] = [];
   const texts: string[] = [];
   const maxResultChars = opts.maxResultChars ?? MAX_TOOL_RESULT_CHARS;
+  const maxConcurrency = Math.max(1, Math.min(8, Math.floor(opts.maxConcurrency ?? 1)));
   let calls = 0;
-  let active = false;
+  let inFlight = 0;
   const failed = (name: string, start: number, error?: unknown, cite?: ToolCite): ToolCallOutcome => {
-    receipts.push({ name, ok: false, duration_ms: Date.now() - start, ...(cite ? { cite } : {}) });
+    const receipt: ToolReceipt = { name, ok: false, duration_ms: Date.now() - start, ...(cite ? { cite } : {}) };
+    receipts.push(receipt);
     // 不回传原始异常:里面可能有 provider key 或本机路径。zod 报错只给字段路径与错误类型。
     const detail = error instanceof z.ZodError
       ? " 参数字段：" + error.issues.map(i => i.path.filter(p => typeof p === "number" || /^[a-zA-Z_][a-zA-Z0-9_]{0,40}$/.test(String(p))).join(".") + " (" + i.code + ")").join("; ").slice(0, 400)
       : "";
-    return { kind: "result", isError: true, text: FAILURE_TEXT + detail };
+    return { kind: "result", isError: true, text: FAILURE_TEXT + detail, receipt };
   };
   return {
     receipts,
@@ -162,29 +166,32 @@ export function createToolExecutor(tools: AssistantTool[], signal: AbortSignal,
         name = tool.name;
         const args = tool.schema.parse(rawArgs);
         if (signal.aborted) throw new Error("turn_finished");
-        if (active) return { kind: "busy" };
+        if (inFlight >= maxConcurrency) return { kind: "busy" };
         if (++calls > MAX_TOOL_CALLS_PER_TURN) return { kind: "budget" };
-        active = acquired = true;
+        inFlight += 1;
+        acquired = true;
         parsed = args;
         const result = await tool.run(args as never, signal);
         if (signal.aborted) throw new Error("turn_finished");
         const text = JSON.stringify(result);
         if (text.length > cap) {
           const cite = citeOf(tool, args, undefined);
-          receipts.push({ name, ok: false, duration_ms: Date.now() - start, ...(cite ? { cite } : {}) });
-          return { kind: "result", isError: true, text: "结果过大，请缩小查询范围或减少条数后重试；本次未向模型提供完整结果。" };
+          const receipt: ToolReceipt = { name, ok: false, duration_ms: Date.now() - start, ...(cite ? { cite } : {}) };
+          receipts.push(receipt);
+          return { kind: "result", isError: true, text: "结果过大，请缩小查询范围或减少条数后重试；本次未向模型提供完整结果。", receipt };
         }
         const value = result as { ok?: unknown; status?: unknown; result?: { status?: unknown }; envelope?: { status?: unknown } } | null;
         const isError = value?.ok === false || [value?.status, value?.result?.status, value?.envelope?.status]
           .some((status) => status === "error" || status === "failed");
         const cite = citeOf(tool, args, result);
-        receipts.push({ name, ok: !isError, duration_ms: Date.now() - start, ...(cite ? { cite } : {}) });
+        const receipt: ToolReceipt = { name, ok: !isError, duration_ms: Date.now() - start, ...(cite ? { cite } : {}) };
+        receipts.push(receipt);
         texts.push(text);
-        return { kind: "result", isError, text };
+        return { kind: "result", isError, text, receipt };
       } catch (error) {
         // 参数过了校验、执行时才失败的,照样记下查的是什么(结果当作没有)
         return failed(name, start, error, citeOf(tool, parsed, undefined));
-      } finally { if (acquired) active = false; }
+      } finally { if (acquired) inFlight -= 1; }
     },
   };
 }

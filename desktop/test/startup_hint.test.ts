@@ -19,9 +19,11 @@ test("启动失败页的提示:本机才让人跑 scripts/start,远端如实说�
   }
 });
 
-test("入口真的用了这个判据（不是在 main.tsx 里又手写一份）", () => {
+test("入口先渲染外壳，不再把首帧卡在自选水合上", () => {
   const main = fs.readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
-  assert.match(main, /import \{ startupHint \} from "\.\/core\/startupHint"/);
-  assert.match(main, /tip\.textContent = startupHint\(globalThis\.location\?\.hostname \?\? ""\)/);
-  assert.doesNotMatch(main, /macOS \/ Linux 请运行/, "启动命令的文案只许有一处（core/startupHint）");
+  assert.match(main, /void hydrateWatchIfAdmin\(\)\.catch/);
+  assert.match(main, /createRoot\(root\)\.render/);
+  assert.ok(main.indexOf("createRoot(root).render") < main.indexOf("hydrateWatchIfAdmin()"), "先挂载外壳，再后台水合");
+  assert.doesNotMatch(main, /hydrateWatch(?:IfAdmin)?\(\)\s*\.then/, "自选水合不能挡在 createRoot 前面");
+  assert.doesNotMatch(main, /fatal\("连不上后端/, "水合失败不能再替换整站");
 });

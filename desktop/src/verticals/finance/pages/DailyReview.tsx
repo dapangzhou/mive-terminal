@@ -1,15 +1,19 @@
 import { useState, useEffect, useRef, useMemo, type ReactNode } from "react";
 import { backend, type PageBlock, type PageResult } from "@/lib/backend";
 import { Link } from "react-router-dom";
-import { Sparkles, Loader2, AlertCircle, RefreshCw, Gauge, TrendingUp, TrendingDown, Flame, BarChart3, Globe, Activity, Landmark, Coins } from "lucide-react";
+import { Sparkles, Loader2, AlertCircle, Gauge, TrendingUp, TrendingDown, Flame, BarChart3, Globe, Activity, Landmark, Coins, Download, Copy, Check, Square } from "lucide-react";
+import { downloadMarkdown } from "@/lib/exportDoc";
 import { MarkdownView } from "../../../core/ai/MarkdownView";
 import { noRemoteImages } from "../../../core/ai/noRemoteImages";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { useAiPage } from "../../../core/ai/pageContext";
+import { useAiDraft, useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
 import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
+import { RefreshButton } from "@/components/ui/RefreshButton";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import { EChart } from "@/components/ui/EChart";
+import { useUrlState } from "@/hooks/useUrlState";
 import { usePalette } from "@/components/ui/chartPalette";
 import { api, ApiError, type GlobalIndex } from "@/lib/api";
 import { chatStream } from "@/lib/llm";
@@ -27,11 +31,11 @@ import { pctPlain, pctShare, pctValue } from "@/lib/pct";
 const AUCTION_PCT = pctValue;   // 竞价涨幅(已经是百分数)
 
 // A股红涨绿跌。全球市场（美股/港股指数）**也沿用红涨**——与整个看板及东财等中国平台一致，
-// 对中国用户最不易看错（Simon 2026-07-05 确认；非国际绿涨惯例，是有意选择，勿改）。
+// 全站统一红涨绿跌口径（非国际绿涨惯例，是有意选择，勿改）。
 // 容 null:行情缺项时显示灰色的「—」,不套涨跌色
 const pctColor = (p: number | null | undefined) =>
-  p == null ? "text-muted-foreground/40" : p > 0 ? "text-danger" : p < 0 ? "text-success" : "text-muted-foreground";
-const fmt = (v: number | null, digits = 2) => v == null ? "—" : v.toLocaleString("zh-CN", { maximumFractionDigits: digits });
+  p == null ? "text-muted-foreground" : p > 0 ? "text-danger" : p < 0 ? "text-success" : "text-muted-foreground";
+const fmt = (v: number | null, digits = 2) => v == null ? "—" : v.toLocaleString("zh-CN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const pctText = pctValue;     // 涨跌幅(已经是百分数)
 const shareText = pctShare;   // 占比(0..1 的小数)
 const signedYi = (v: number | null) => v == null ? "—" : `${v > 0 ? "+" : ""}${yiText(v)}`;
@@ -41,6 +45,7 @@ const bucketShort = (key: number, label: string) =>
     : label.replace(/^涨\s*/, "+").replace(/^跌\s*/, "-");
 
 type ViewMode = "live" | "close";
+type DragonView = "all" | "buy" | "sell";
 
 /** 块没取到的原因:主源抛错 / 信封写的原因 / 备源也失败 */
 function blockWhy(b: PageBlock | undefined): string {
@@ -78,14 +83,15 @@ function BlockHead({ title, page, id, date, extra }: { title: string; page: Page
 
 /** 块没取到 / 还在取 */
 function Pending({ page, id, done }: { page: PageResult | null; id: ReviewBlockId; done: boolean }) {
-  if (!done) return <p className="py-4 text-center text-sm text-muted-foreground/60">加载中…</p>;
+  // 占位高度对齐「图表卡」的高度:否则这一块从一行字长成 200+px,下面的内容会被整体推下去(CLS)
+  if (!done) return <div role="status" aria-label="加载中" className="flex min-h-[13rem] items-center justify-center text-sm text-muted-foreground">加载中…</div>;
   return <p role="status" className="py-4 text-center text-sm text-muted-foreground">这次没取到:{blockWhy(blockOf(page, id))}。不代表没有,可点右上角刷新重试。</p>;
 }
 
 function Stat({ k, v, sub, tone, title }: { k: string; v: ReactNode; sub?: ReactNode; tone?: string; title?: string }) {
-  return <div className="rounded-lg border border-border/60 bg-muted/20 p-3" title={title}>
-    <p className="text-[11px] text-muted-foreground">{k}</p>
-    <p className={cn("mt-0.5 font-mono text-lg font-bold tabular-nums", tone)}>{v}</p>
+  return <div className="min-w-0 overflow-hidden rounded-lg border border-border/60 bg-muted/20 p-3" title={title}>
+    <p className="truncate text-[11px] text-muted-foreground">{k}</p>
+    <p className={cn("mt-0.5 whitespace-nowrap font-mono text-[clamp(0.95rem,1.4vw,1.125rem)] font-bold leading-snug tabular-nums", tone)}>{v}</p>
     {sub && <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">{sub}</p>}
   </div>;
 }
@@ -96,12 +102,18 @@ export function DailyReview() {
   //    只判本机那份（hasLlm）在公开部署上恒假的 —— 访问者没在本机配过，服务端却有默认来源，
   //    于是「Agent 复盘」一直卡在"先为 Agent 选择模型"（mive.top 实测）。
   const aiReady = useAiReady();
-  const [mode, setMode] = useState<ViewMode>("live");
+  // 「今天·盘中 / 上一个交易日」写进地址：刷新、后退、发给别人都还是同一屏
+  const [mode, setMode] = useUrlState<ViewMode>("view", "live", ["live", "close"]);
+  const [dragonView, setDragonView] = useState<DragonView>("all");
   const [review, setReview] = useState("");
   /** 这份复盘是按哪个业务日的数据写的：刷新后业务日可能变，保存和显示都按写的那天（审计第三轮 C4） */
   const [reviewDay, setReviewDay] = useState<string | null>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewErr, setReviewErr] = useState<string | null>(null);
+  const [reviewThinking, setReviewThinking] = useState("");
+  const [reviewStatus, setReviewStatus] = useState("");
+  const [reviewCopied, setReviewCopied] = useState(false);
+  const reviewAbortRef = useRef<AbortController | null>(null);
   const [needConfig, setNeedConfig] = useState(false);
   const [globalIdx, setGlobalIdx] = useState<GlobalIndex[]>([]);
   const [globalErr, setGlobalErr] = useState<string | null>(null);
@@ -136,13 +148,12 @@ export function DailyReview() {
     fetchingRef.current = false;
   };
 
-  useEffect(() => { void loadPage(); }, []);
+  useEffect(() => { void loadPage(false, mode); }, [mode]);
 
   const switchMode = (m: ViewMode) => {
     if (m === mode || fetchingRef.current || reviewLoading) return;
-    setMode(m);
     setReview("");
-    void loadPage(false, m);
+    setMode(m);
   };
 
   /** 这一屏在看哪一天 —— **只认 Core 给的业务日**（拿不到就是 null，不拿本地日期顶上） */
@@ -150,6 +161,7 @@ export function DailyReview() {
   const ctx = pageMeta?.context;
   const R = useMemo(() => parseReview(pageMeta), [pageMeta]);
   const palette = usePalette();
+  const putDraft = useAiDraft();
 
   /**
    * 涨停分档:要等业务日,按业务日取。`tiersFor` 记「哪一天的已经取完(成功或失败)」——
@@ -189,8 +201,15 @@ export function DailyReview() {
     setNeedConfig(false);
     // 确定没有可用模型才显引导（pending 不判：那是 /product 还没答复，不是"没配"）
     if (aiReady.blocked) { setNeedConfig(true); return; }
+    const ac = typeof AbortController === "function" ? new AbortController() : null;
+    if (typeof reviewAbortRef !== "undefined" && ac) {
+      reviewAbortRef.current?.abort();
+      reviewAbortRef.current = ac;
+    }
     setReviewLoading(true);
     setReview("");
+    if (typeof setReviewThinking === "function") setReviewThinking("");
+    if (typeof setReviewStatus === "function") setReviewStatus("准备复盘数据…");
     setReviewDay(bizDay);
     const prompt =
       "请根据这一屏的客观数据（含业务日与各块读法护栏）做一次市场复盘。\n" +
@@ -198,16 +217,36 @@ export function DailyReview() {
       "③ 中长线（各指数 20 / 60 / 250 日涨跌、离一年高点、两融变化、估值和国债收益率的差）；④ 资金去了哪（行业资金、成交额居前、龙虎榜）。\n" +
       "🔴 硬要求：① 标了【缺口】的块**不要就它下任何结论**，如实说这块没取到；" +
       "② 引用数字时带上它的读法护栏（【读法·xx】那几行），不要把口径丢掉；标了「此刻快照」的块和业务日不是同一天，要说明；" +
-      "③ 只做客观陈述与多视角分析，不预测涨跌、不推荐任何标的、不构成投资建议；" +
+      "③ 在多视角分析的基础上给出明确的状态判断与倾向性结论（哪些方向值得重点关注、哪些风险最需要防），说明数据依据、关键假设与风险；不编造数据；" +
       TIER_PROMPT_RULES;
     try {
       await chatStream([{ role: "user", content: prompt }], `大盘数据：${dataSummary}`, {
-        onDelta: (t) => setReview((r) => r + t),
-      });
+        onDelta: (t) => {
+          if (typeof setReviewStatus === "function") setReviewStatus("");
+          setReview((r) => r + t);
+        },
+        onThinking: (t) => {
+          if (typeof setReviewStatus === "function") setReviewStatus("深度思考中…");
+          if (typeof setReviewThinking === "function") setReviewThinking((prev) => prev + t);
+        },
+        onStatus: (s) => {
+          if (s && typeof setReviewStatus === "function") setReviewStatus(s);
+        },
+      }, ac?.signal);
     } catch (e) {
-      setReviewErr(e instanceof ApiError ? e.message : "复盘失败");
+      const isAbort =
+        (typeof DOMException === "function" && e instanceof DOMException && e.name === "AbortError") ||
+        (e instanceof Error && e.name === "AbortError") ||
+        Boolean(ac?.signal.aborted);
+      if (!isAbort) {
+        setReviewErr(e instanceof ApiError ? e.message : "复盘失败");
+      }
     } finally {
+      if (typeof reviewAbortRef !== "undefined" && reviewAbortRef.current === ac) {
+        reviewAbortRef.current = null;
+      }
       setReviewLoading(false);
+      if (typeof setReviewStatus === "function") setReviewStatus("");
     }
   };
 
@@ -259,6 +298,32 @@ export function DailyReview() {
 
   const { breadth: B, short: S, trend: T, margin: M, valuation: V, flow: F, turnover: TV, dragon: D } = R;
   const idx = T?.indices ?? [];
+  const dragonBuyCount = D?.rows.filter((x) => x.net !== null && x.net > 0).length ?? 0;
+  const dragonSellCount = D?.rows.filter((x) => x.net !== null && x.net < 0).length ?? 0;
+  const dragonRows = !D ? [] : [...D.rows]
+    .filter((x) => dragonView === "all" || (dragonView === "buy" ? (x.net ?? 0) > 0 : (x.net ?? 0) < 0))
+    .sort((a, b) => dragonView === "sell"
+      ? (a.net ?? Number.POSITIVE_INFINITY) - (b.net ?? Number.POSITIVE_INFINITY)
+      : (b.net ?? Number.NEGATIVE_INFINITY) - (a.net ?? Number.NEGATIVE_INFINITY));
+
+  const downloadDragonCsv = () => {
+    if (!D || D.rows.length === 0) return;
+    const cell = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+    const header = ["序号", "代码", "名称", "涨跌幅(%)", "榜单净买额(万元)", "游资净买额(万元)", "上榜原因"];
+    const lines = [header.map(cell).join(","), ...D.rows.map((x, i) => [
+      i + 1, x.code, x.name, x.pct ?? "", x.net === null ? "" : (x.net / 1e4).toFixed(2),
+      x.hotMoney === null ? "" : (x.hotMoney / 1e4).toFixed(2), x.reason,
+    ].map(cell).join(","))];
+    const blob = new Blob([`\uFEFF${lines.join("\r\n")}`], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `龙虎榜-${D.date ?? "当天"}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
   const aboveCount = (key: "ma20" | "ma60" | "ma250") => {
     const known = idx.map((i) => aboveMa(i.close, i[key])).filter((x): x is boolean => x !== null);
     return known.length ? `${known.filter(Boolean).length}/${known.length}` : "—";
@@ -327,18 +392,16 @@ export function DailyReview() {
           <SegmentedToggle<ViewMode> label="看哪一天" value={ctx.live ? "live" : "close"} disabled={!dataReady || reviewLoading}
             onChange={switchMode} options={[{ key: "live", label: "今天 · 盘中" }, { key: "close", label: "上一个交易日 · 完整" }]} />
         )}
-        <button onClick={() => loadPage(true)} disabled={reviewLoading || !dataReady}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50" title="不用缓存,重新取这一屏">
-          <RefreshCw className={cn("h-3.5 w-3.5", !dataReady && "animate-spin")} /> 刷新
-        </button>
+        <RefreshButton onClick={() => loadPage(true)} loading={reviewLoading || !dataReady}
+          busyLabel={!dataReady ? "取数中…" : "刷新中…"} title="不用缓存,重新取这一屏" />
         {!dataReady && <span role="status" className="text-xs text-muted-foreground">数据分批返回中…</span>}
       </div>
 
       {pageErr && (
-        <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <ErrorBanner onRetry={() => loadPage(true)}>
           这一屏没取到：{pageErr}
           <span className="ml-1 text-destructive/80">—— 业务日与缺口提示都不可用。</span>
-        </div>
+        </ErrorBanner>
       )}
 
       {/*
@@ -350,11 +413,16 @@ export function DailyReview() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="text-muted-foreground">
               业务日 <span className="font-medium text-foreground">{bizDay}</span>
-              {ctx?.review_reason && <span className="ml-1 text-muted-foreground/70">（{ctx.review_reason}）</span>}
+              {ctx?.review_reason && <span className="ml-1 text-muted-foreground">（{ctx.review_reason}）</span>}
             </span>
             {pageMeta.mixed_ages && <span className="text-warning">⚠️ 这一屏的数据来自不同业务日，跨日比较要当心</span>}
             {ctx?.realtime_matches_review_day === false && <span className="text-warning">涨跌分布、板块资金、成交额榜、人气飙升榜这几个源只给当天 / 当前值：现在显示的是今天此刻的快照，和业务日不是同一天</span>}
           </div>
+          <p className="text-[11px] text-muted-foreground">
+            口径说明：本页默认展示最新盘中/收后实时聚合数据；每日收盘定稿历史归档与估值快照见{" "}
+            <a href="/close-review/" target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline">收盘复盘 ↗</a>
+            （二者采样时刻与统计时段不同，读数差异属正常口径差）。
+          </p>
           {pageMeta.blocks.some((b) => b.status !== "ok" || b.via_fallback) && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
               {pageMeta.blocks.filter((b) => b.status === "failed" || b.status === "missing").map((b) => (
@@ -369,8 +437,8 @@ export function DailyReview() {
 
       {/* 0. 市场状态一眼看:全是事实与按固定规则算的数,不下判断 */}
       <Section icon={Gauge} title="市场状态" hint="一眼看全:涨跌面 · 量能 · 短线 · 中长线位置 · 杠杆 · 股债收益率">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Stat k="涨跌面" title={BREADTH_RULE} v={B ? <><span className="text-danger">{B.up ?? "—"}</span> / <span className="text-success">{B.down ?? "—"}</span></> : "—"}
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <Stat k="涨跌面" title={BREADTH_RULE} v={B ? <span className="whitespace-nowrap"><span className="text-danger">{B.up ?? "—"}</span> / <span className="text-success">{B.down ?? "—"}</span></span> : "—"}
             sub={B ? <>上涨占比 {shareText(B.upShare)}{B.label && <> · <span className="text-primary">{B.label}</span></>}{staleNote(pageMeta, "breadth", B.date) && " · 此刻快照"}</> : ovDone ? "没取到" : "加载中"} />
           <Stat k={`两市成交额${T?.amountDate ? ` · ${T.amountDate.slice(5)}` : ""}${T?.partial ? (T.partialAt ? ` · 实时 ${T.partialAt}` : " · 盘中累计") : T?.realtimeAt ? ` · 快照 ${T.realtimeAt}` : ""}`} v={T?.lastAmount != null ? yiText(T.lastAmount) : "—"}
             title={T?.partial ? `今天还没收盘:这是截至 ${T.partialAt ?? "取数时刻"} 的实时累计(腾讯快照逐只加总,A 股个股口径;交易所官方逐日收盘后才更新),不和整天的均值比`
@@ -379,7 +447,7 @@ export function DailyReview() {
             sub={T?.lastAmount == null ? (ovDone ? "没取到" : "加载中")
               : T.partial ? <>还没收完 · 上一个交易日 {yiText(T.prevAmount)} · 20 日均 {yiText(T.ma20)}</>
               : <>比 20 日均 <span className={pctColor(T.vsMa20)}>{pctText(T.vsMa20, 1)}</span> · 60 日均 <span className={pctColor(T.vsMa60)}>{pctText(T.vsMa60, 1)}</span></>} />
-          <Stat k="涨停 / 跌停" v={S ? <><span className="text-danger">{S.zt ?? "—"}</span> / <span className="text-success">{S.dt ?? "—"}</span></> : "—"}
+          <Stat k="涨停 / 跌停" v={S ? <span className="whitespace-nowrap"><span className="text-danger">{S.zt ?? "—"}</span> / <span className="text-success">{S.dt ?? "—"}</span></span> : "—"}
             sub={S ? <>炸板 {S.zb ?? "—"} · 封板率 {shareText(S.sealRate)}</> : ovDone ? "没取到" : "加载中"} />
           <Stat k="连板高度" title={SPECULATION_RULE} v={S?.maxBoards != null ? `${S.maxBoards} 板` : "—"}
             sub={S ? <>2 板及以上 {S.lianban ?? "—"} 只{S.label && <> · 题材热度 <span className="text-primary">{S.label}</span></>}</> : ovDone ? "没取到" : "加载中"} />
@@ -397,12 +465,12 @@ export function DailyReview() {
 
       {/* 1. 指数 */}
       <Section icon={TrendingUp} title="主要指数" hint={T?.date ? `截至 ${T.date}${ctx?.live ? "(盘中,收盘前还会变)" : ""} · 按收盘价` : undefined}>
-        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {idx.length === 0
             ? [1, 2, 3, 4].map((i) => (
                 <GlassCard key={i} className="p-3">
                   <p className="text-xs text-muted-foreground">{ovDone ? "指数没取到" : "加载中…"}</p>
-                  <p className="mt-1 font-mono text-lg font-bold text-muted-foreground/40">—</p>
+                  <p className="mt-1 font-mono text-lg font-bold text-muted-foreground">—</p>
                 </GlassCard>
               ))
             : idx.map((i) => (
@@ -416,7 +484,7 @@ export function DailyReview() {
         </div>
         <div className="mb-2 flex items-center gap-2">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Globe className="h-4 w-4 text-muted-foreground" /> 全球市场</h3>
-          <span className="text-[11px] text-muted-foreground/70">腾讯行情快照 · 非逐笔实时行情</span>
+          <span className="text-[11px] text-muted-foreground">腾讯行情快照 · 非逐笔实时行情</span>
         </div>
         {globalIdx.length === 0 && <p role="status" className="mb-2 text-sm text-muted-foreground">
           {globalErr ?? (globalDone ? "全球指数未取得可用数据，不代表市场没有变化。" : "全球指数加载中…")}
@@ -424,7 +492,7 @@ export function DailyReview() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {globalIdx.map((g) => (
             <GlassCard key={g.key} className="p-3">
-              <p className="truncate text-xs text-muted-foreground">{g.name} <span className="text-muted-foreground/40">{g.region}</span></p>
+              <p className="truncate text-xs text-muted-foreground">{g.name} <span className="text-muted-foreground">{g.region}</span></p>
               <p title={`取数时间：${g.fetched_at ?? "未知"}；价格证据：${g.evidence_id ?? "未取得"}`} className={cn("mt-1 font-mono text-lg font-bold", g.change_pct == null ? "text-foreground" : pctColor(g.change_pct))}>{g.price ?? "—"}</p>
               <p className={cn("text-xs", g.change_pct == null ? "text-muted-foreground" : pctColor(g.change_pct))}>
                 {pctText(g.change_pct)}
@@ -438,14 +506,40 @@ export function DailyReview() {
 
       {/* 2. Agent 复盘 */}
       <GlassCard glow className="mb-8">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-1.5 font-semibold"><Sparkles className="h-4 w-4 text-primary" /> Agent 复盘</h3>
-          <button onClick={runReview} disabled={reviewLoading || !dataReady}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary/15 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/25 disabled:opacity-50">
-            {reviewLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            {!dataReady ? "等待本轮数据…" : review ? "重新复盘" : `让 Agent 复盘${bizDay ? ` ${bizDay}` : ""}`}
-          </button>
+          <div className="flex items-center gap-2">
+            {reviewLoading && (
+              <button
+                type="button"
+                onClick={() => reviewAbortRef.current?.abort()}
+                className="inline-flex items-center gap-1 rounded-lg border border-primary/40 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/10"
+              >
+                <Square className="h-3 w-3" /> 停止
+              </button>
+            )}
+            <button onClick={runReview} disabled={reviewLoading || !dataReady}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary/15 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/25 disabled:opacity-50">
+              {reviewLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              {!dataReady ? "等待本轮数据…" : review ? "重新复盘" : `让 Agent 复盘${bizDay ? ` ${bizDay}` : ""}`}
+            </button>
+          </div>
         </div>
+        {reviewLoading && reviewStatus && !review && (
+          <p role="status" className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> {reviewStatus}
+          </p>
+        )}
+        {reviewThinking && (
+          <details open={reviewLoading && !review} className="mt-3 rounded-lg border border-border/60 bg-muted/25 p-2.5 text-xs">
+            <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+              思考过程（{reviewThinking.length} 字）
+            </summary>
+            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted-foreground">
+              {reviewThinking}
+            </pre>
+          </details>
+        )}
         {needConfig && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm text-muted-foreground">
             <AlertCircle className="h-4 w-4 shrink-0 text-warning" />
@@ -463,12 +557,36 @@ export function DailyReview() {
             {!reviewLoading && reviewDay !== bizDay && (
               <p className="mt-3 text-xs text-warning">这份复盘是按 {reviewDay ?? "业务日未知"} 的数据写的，这一屏已经换成 {bizDay ?? "业务日未知"}；要按现在的数据请点「重新复盘」。</p>
             )}
-            {!reviewLoading && <div className="mt-3"><SaveNoteButton kind="复盘" title={`每日复盘 ${reviewDay ?? "（业务日未知）"}`} content={review} /></div>}
+            {!reviewLoading && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(review).then(() => {
+                      setReviewCopied(true);
+                      window.setTimeout(() => setReviewCopied(false), 1800);
+                    }).catch(() => {});
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  {reviewCopied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
+                  {reviewCopied ? "已复制" : "复制 Markdown"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadMarkdown(`daily-review-${reviewDay || "latest"}`, review)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <Download className="h-3.5 w-3.5" /> 导出 .md
+                </button>
+                <SaveNoteButton kind="复盘" title={`每日复盘 ${reviewDay ?? "（业务日未知）"}`} content={review} />
+              </div>
+            )}
           </>
         ) : !needConfig && !reviewErr && !reviewLoading ? (
           <p className="mt-3 text-sm text-muted-foreground">
             快速复盘会把这一屏已经取到的客观数据、缺口与读法护栏交给所选模型整理；它不会启动完整研究工具链。
-            需要完整的多阶段流程，请进入<Link to="/research" className="text-primary hover:underline">个股研究</Link>。
+            需要完整的多阶段流程，请进入<Link to="/research" className="text-primary underline underline-offset-2">个股研究</Link>。
           </p>
         ) : null}
       </GlassCard>
@@ -487,7 +605,7 @@ export function DailyReview() {
                   <span className="font-medium">{r.name || r.code}</span>{" "}
                   <span className={cn("font-mono", pctColor(r.pct))}>{AUCTION_PCT(r.pct)}</span>
                   {r.volumeRatio !== null && <span className="ml-1.5 font-mono text-muted-foreground/80">量比 {r.volumeRatio}</span>}
-                  {r.tags.length > 0 && <span className="ml-1.5 text-muted-foreground/70">{r.tags.slice(0, 2).join("·")}</span>}
+                  {r.tags.length > 0 && <span className="ml-1.5 text-muted-foreground">{r.tags.slice(0, 2).join("·")}</span>}
                 </span>
               ))}
             </div>
@@ -503,9 +621,9 @@ export function DailyReview() {
             <ul className="space-y-1.5">
               {AN.rows.slice(0, 12).map((x) => (
                 <li key={x.code} className="border-b border-border/30 pb-1.5 text-sm last:border-0">
-                  <span className="font-medium">{x.name || x.code}</span> <span className="text-xs text-muted-foreground/60">{x.code}</span>
+                  <span className="font-medium">{x.name || x.code}</span> <span className="text-xs text-muted-foreground">{x.code}</span>
                   <span className="ml-2 text-muted-foreground">{x.content}</span>
-                  {x.keywords.length > 0 && <span className="ml-1.5 text-[11px] text-muted-foreground/70">[{x.keywords.slice(0, 4).join(" · ")}]</span>}
+                  {x.keywords.length > 0 && <span className="ml-1.5 text-[11px] text-muted-foreground">[{x.keywords.slice(0, 4).join(" · ")}]</span>}
                 </li>
               ))}
             </ul>
@@ -527,10 +645,10 @@ export function DailyReview() {
                 <tbody>
                   {HS.rows.slice(0, 15).map((x) => (
                     <tr key={x.code} className="border-b border-border/30">
-                      <td className="px-2 py-2 font-mono text-xs text-muted-foreground/50">{x.rank ?? "—"}</td>
-                      <td className="whitespace-nowrap px-2 py-2"><span className="font-medium">{x.name || x.code}</span> <span className="text-xs text-muted-foreground/60">{x.code}</span></td>
+                      <td className="px-2 py-2 font-mono text-xs text-muted-foreground">{x.rank ?? "—"}</td>
+                      <td className="whitespace-nowrap px-2 py-2"><span className="font-medium">{x.name || x.code}</span> <span className="text-xs text-muted-foreground">{x.code}</span></td>
                       <td className="whitespace-nowrap px-2 py-2 font-mono">{fmt(x.heat, 1)}</td>
-                      <td className={cn("whitespace-nowrap px-2 py-2 font-mono text-xs", x.rankChg == null ? "text-muted-foreground/40" : x.rankChg > 0 ? "text-danger" : x.rankChg < 0 ? "text-success" : "text-muted-foreground")}>
+                      <td className={cn("whitespace-nowrap px-2 py-2 font-mono text-xs", x.rankChg == null ? "text-muted-foreground" : x.rankChg > 0 ? "text-danger" : x.rankChg < 0 ? "text-success" : "text-muted-foreground")}>
                         {x.rankChg == null ? "—" : `${x.rankChg > 0 ? "+" : ""}${x.rankChg}`}
                       </td>
                       <td className="whitespace-nowrap px-2 py-2 text-xs text-muted-foreground">{x.trend === "up" ? "上升" : x.trend === "down" ? "下降" : x.trend === "flat" ? "持平" : x.trend || "—"}</td>
@@ -550,7 +668,7 @@ export function DailyReview() {
             <EChart option={distOption} height={220} />
             <div className="mt-2 overflow-x-auto">
               <table className="w-full text-xs">
-                <thead><tr className="border-b border-border/50 text-left text-muted-foreground">{["", "上涨", "下跌", "平盘", "成交额"].map((h) => <th key={h} className="px-2 py-1.5 font-medium">{h}</th>)}</tr></thead>
+                <thead><tr className="border-b border-border/50 text-left text-muted-foreground">{["交易所", "上涨", "下跌", "平盘", "成交额"].map((h, i) => <th key={h} className="px-2 py-1.5 font-medium">{i === 0 ? <span className="sr-only">{h}</span> : h}</th>)}</tr></thead>
                 <tbody>
                   {B!.exchanges.map((x) => (
                     <tr key={x.market} className="border-b border-border/30">
@@ -594,25 +712,25 @@ export function DailyReview() {
             <BlockHead title="晋级与连板" page={pageMeta} id="zt_pool" date={S.dates.zt}
               extra={<span className="text-[11px] text-muted-foreground">今天分层:{S.ladder.map((x) => `${x.boards === 1 ? "首板" : `${x.boards} 板${x.plus ? "及以上" : ""}`} ${x.count}`).join(" · ") || "—"}</span>} />
             {S.promotion ? (
-              <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
                 {S.promotion.map((t) => (
                   <Stat key={t.from} k={t.label} v={shareText(t.rate)} sub={`昨天 ${t.base} 只,今天又涨停 ${t.promoted}`} />
                 ))}
               </div>
             ) : <p className="mb-3 text-xs text-muted-foreground">{S.promotionGap}</p>}
             <p className="mb-1.5 text-[11px] text-muted-foreground">连板股(2 板以上连续涨停)· 价格与成交额是业务日那天的 · 题材是同花顺的市场叙事,不是核验过的因果 · 非推荐 / 非预测{lbIndustry ? "" : " · 行业字段本部署取不到(东财 push2 系不可达),该列不出"}</p>
-            {lianban.length === 0 ? <p className="text-xs text-muted-foreground/70">{S.stocks.length ? "这一天没有 2 板以上的个股" : "涨停池没取到"}</p> : (
+            {lianban.length === 0 ? <p className="text-xs text-muted-foreground">{S.stocks.length ? "这一天没有 2 板以上的个股" : "涨停池没取到"}</p> : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border/50 text-left text-xs text-muted-foreground">
-                      {["名称", "连板", "首封", "价格", "成交额", "封单额", "流通市值", ...(lbIndustry ? ["行业"] : []), "同花顺题材"].map((h) => <th key={h} className="whitespace-nowrap px-2 py-2 font-medium">{h}</th>)}
+                      {["名称", "连板", "首封", "价格", "成交额", "封单额", "流通市值", ...(lbIndustry ? ["行业"] : []), "同花顺题材", ...(putDraft ? ["AI"] : [])].map((h) => <th key={h} className="whitespace-nowrap px-2 py-2 font-medium">{h}</th>)}
                     </tr>
                   </thead>
                   <tbody>
                     {lianban.slice(0, 40).map((s) => (
                       <tr key={s.code} className="border-b border-border/30">
-                        <td className="whitespace-nowrap px-2 py-2"><span className="font-medium">{s.name || s.code}</span> <span className="text-xs text-muted-foreground/60">{s.code}</span></td>
+                        <td className="whitespace-nowrap px-2 py-2"><span className="font-medium">{s.name || s.code}</span> <span className="text-xs text-muted-foreground">{s.code}</span></td>
                         <td className="whitespace-nowrap px-2 py-2 font-mono font-bold text-primary">{s.boards} 板</td>
                         <td className="px-2 py-2 font-mono text-xs">{s.firstSeal ?? "—"}</td>
                         <td className="px-2 py-2 font-mono">{fmt(s.price)}</td>
@@ -623,6 +741,22 @@ export function DailyReview() {
                         <td className="whitespace-nowrap px-2 py-2 font-mono text-muted-foreground">{yiText(s.floatCap)}</td>
                         {lbIndustry && <td className="whitespace-nowrap px-2 py-2 text-xs text-muted-foreground">{s.industry}</td>}
                         <td className="min-w-[10rem] px-2 py-2 text-xs text-muted-foreground">{s.reason || "—"}</td>
+                        {putDraft && (
+                          <td className="whitespace-nowrap px-2 py-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                putDraft(
+                                  `请速览连板股 ${s.name || s.code}（${s.code}，${s.boards}板，首封 ${s.firstSeal ?? "未知"}，成交 ${yiText(s.amount)}，题材：${s.reason || "未标注"}）：拆解核心催化、接力筹码风险及需核验的公告与基本面。`,
+                                )
+                              }
+                              title="将该股填入 AI 对话框速览"
+                              className="inline-flex items-center gap-1 rounded border border-primary/30 px-1.5 py-0.5 text-[11px] text-primary hover:bg-primary/10"
+                            >
+                              ✦ AI
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -692,7 +826,7 @@ export function DailyReview() {
                       <td className="whitespace-nowrap px-2 py-2 text-xs">
                         {([["20", i.ma20], ["60", i.ma60], ["250", i.ma250]] as const).map(([n, ma]) => {
                           const a = aboveMa(i.close, ma);
-                          return <span key={n} title={ma == null ? `${n} 日均线没算出来(日线不够)` : `${n} 日均线 ${fmt(ma)}`} className={cn("mr-1.5", a === null ? "text-muted-foreground/50" : a ? "text-danger" : "text-success")}>{a === null ? "—" : a ? "上" : "下"}</span>;
+                          return <span key={n} title={ma == null ? `${n} 日均线没算出来(日线不够)` : `${n} 日均线 ${fmt(ma)}`} className={cn("mr-1.5", a === null ? "text-muted-foreground" : a ? "text-danger" : "text-success")}>{a === null ? "—" : a ? "上" : "下"}</span>;
                         })}
                       </td>
                     </tr>
@@ -728,7 +862,7 @@ export function DailyReview() {
         <GlassCard>
           <BlockHead title="沪深300 估值与国债收益率" page={pageMeta} id="valuation" date={V?.date ?? null} />
           {!V ? <Pending page={pageMeta} id="valuation" done={ovDone} /> : <>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               <Stat k="市盈率(TTM)" v={V.pe != null ? `${fmt(V.pe)} 倍` : "—"} sub={`近十年分位 ${shareText(V.pePercentile)}`} />
               <Stat k="股息率" v={V.dy != null ? `${fmt(V.dy)}%` : "—"} sub={`市净率 ${fmt(V.pb)} 倍(近十年分位 ${shareText(V.pbPercentile)})`} />
               <Stat k="10 年国债收益率" v={V.y10 != null ? `${V.y10}%` : "—"} sub={V.y10Date ?? undefined} />
@@ -755,7 +889,7 @@ export function DailyReview() {
                     <div className="space-y-1.5">
                       {col.rows.map((s, i) => (
                         <div key={s.name} className="flex items-center gap-3 border-b border-border/30 pb-1.5 text-sm last:border-0">
-                          <span className="w-5 text-xs text-muted-foreground/50">{i + 1}</span>
+                          <span className="w-5 text-xs text-muted-foreground">{i + 1}</span>
                           <span className="flex-1 truncate" title={s.leader ? `领涨 ${s.leader}` : undefined}>{s.name}</span>
                           <span className={cn("font-mono text-xs", pctColor(s.pct))}>{pctText(s.pct)}</span>
                           <span className={cn("w-24 text-right font-mono text-xs", pctColor(s.net))}>{signedYi(s.net)}</span>
@@ -786,8 +920,8 @@ export function DailyReview() {
                     <div className="space-y-1.5">
                       {col.rows.map((x, i) => (
                         <div key={x.code} className="flex items-center gap-3 border-b border-border/30 pb-1.5 text-sm last:border-0">
-                          <span className="w-5 text-xs text-muted-foreground/50">{i + 1}</span>
-                          <span className="flex-1 truncate">{x.name || x.code} <span className="text-xs text-muted-foreground/60">{x.code}</span></span>
+                          <span className="w-5 text-xs text-muted-foreground">{i + 1}</span>
+                          <span className="flex-1 truncate">{x.name || x.code} <span className="text-xs text-muted-foreground">{x.code}</span></span>
                           <span className={cn("w-16 text-right font-mono text-xs", pctColor(x.pct))}>{pctText(x.pct)}</span>
                           <span className={cn("w-24 text-right font-mono text-xs", pctColor(x.net))}>{signedYi(x.net)}</span>
                         </div>
@@ -814,8 +948,8 @@ export function DailyReview() {
                 <tbody>
                   {TV.rows.map((s, i) => (
                     <tr key={s.code} className="border-b border-border/30">
-                      <td className="px-2 py-2 font-mono text-xs text-muted-foreground/50">{i + 1}</td>
-                      <td className="whitespace-nowrap px-2 py-2"><span className="font-medium">{s.name || s.code}</span> <span className="text-xs text-muted-foreground/60">{s.code}</span></td>
+                      <td className="px-2 py-2 font-mono text-xs text-muted-foreground">{i + 1}</td>
+                      <td className="whitespace-nowrap px-2 py-2"><span className="font-medium">{s.name || s.code}</span> <span className="text-xs text-muted-foreground">{s.code}</span></td>
                       <td className="px-2 py-2 font-mono">{fmt(s.price)}</td>
                       <td className={cn("px-2 py-2 font-mono", pctColor(s.pct))}>{pctText(s.pct)}</td>
                       <td className="whitespace-nowrap px-2 py-2 font-mono">{yiText(s.amount)}</td>
@@ -830,33 +964,51 @@ export function DailyReview() {
         </GlassCard>
 
         <GlassCard>
-          <BlockHead title="龙虎榜" page={pageMeta} id="dragon" date={D?.date ?? null}
-            extra={D && <span className="text-[11px] text-muted-foreground">{D.stocks} 只上榜</span>} />
-          {!D ? <Pending page={pageMeta} id="dragon" done={ovDone} /> : (D.buy.length + D.sell.length === 0) ? <p className="py-3 text-sm text-muted-foreground">这一天的榜单还没出(龙虎榜收盘后才发布)或为空。</p> : (
-            <div className="grid gap-4 md:grid-cols-2">
-              {[
-                { title: "净买入居前", rows: D.buy, color: "text-danger" },
-                { title: "净卖出居前", rows: D.sell, color: "text-success" },
-              ].map((col) => (
-                <div key={col.title}>
-                  <h4 className={cn("mb-2 text-xs font-semibold", col.color)}>{col.title}</h4>
-                  <div className="space-y-1.5">
-                    {col.rows.map((x) => (
-                      <div key={x.code} className="border-b border-border/30 pb-1.5 text-sm last:border-0">
-                        <div className="flex items-center gap-2">
-                          <span className="flex-1 truncate"><span className="font-medium">{x.name || x.code}</span> <span className="text-xs text-muted-foreground/60">{x.code}</span></span>
-                          <span className={cn("font-mono text-xs", pctColor(x.pct))}>{pctText(x.pct)}</span>
-                          <span className={cn("w-24 text-right font-mono text-xs", pctColor(x.net))}>{signedYi(x.net)}</span>
-                        </div>
-                        <p className="truncate text-[11px] text-muted-foreground" title={x.reason}>{x.reason}</p>
-                      </div>
+          <BlockHead title="龙虎榜·当天全部" page={pageMeta} id="dragon" date={D?.date ?? null}
+            extra={D && <span className="text-[11px] text-muted-foreground">{D.stocks} 只上榜 · 清单 {D.rows.length} 条</span>} />
+          {!D ? <Pending page={pageMeta} id="dragon" done={ovDone} /> : D.rows.length === 0 ? <p className="py-3 text-sm text-muted-foreground">这一天的榜单还没出(龙虎榜收盘后才发布)或为空。</p> : (
+            <>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <SegmentedToggle<DragonView> label="龙虎榜筛选" value={dragonView} onChange={setDragonView}
+                  options={[
+                    { key: "all", label: `全部 ${D.rows.length}` },
+                    { key: "buy", label: `净买入 ${dragonBuyCount}` },
+                    { key: "sell", label: `净卖出 ${dragonSellCount}` },
+                  ]} />
+                <button type="button" onClick={downloadDragonCsv}
+                  className="inline-flex min-h-6 items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                  title="导出当天全部龙虎榜记录为 CSV">
+                  <Download className="h-3.5 w-3.5" /> 导出全部 CSV
+                </button>
+              </div>
+              <div tabIndex={0} role="region" aria-label="龙虎榜明细，可用方向键滚动" className="max-h-[34rem] overflow-auto rounded-lg border border-border/50">
+                <table className="w-full min-w-[900px] text-sm">
+                  <caption className="sr-only">当天全部龙虎榜记录；同一只股票的不同上榜原因分别列出，净额不相加</caption>
+                  <thead className="sticky top-0 z-10 bg-background/95 text-xs text-muted-foreground backdrop-blur">
+                    <tr className="border-b border-border/50 text-left">
+                      {([["#", ""], ["股票", ""], ["涨跌", ""], ["榜单净买", "text-right"], ["游资净买", "text-right"], ["上榜原因", ""]] as const).map(([h, cls]) => <th key={h} scope="col" className={cn("whitespace-nowrap px-2 py-2 font-medium", cls)}>{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dragonRows.map((x, i) => (
+                      <tr key={`${x.code}|${x.reason}`} className="border-b border-border/30 last:border-0">
+                        <td className="px-2 py-2 font-mono text-xs text-muted-foreground">{i + 1}</td>
+                        <td className="whitespace-nowrap px-2 py-2"><span className="font-medium">{x.name || x.code}</span> <span className="text-xs text-muted-foreground">{x.code}</span></td>
+                        <td className={cn("whitespace-nowrap px-2 py-2 font-mono text-xs", pctColor(x.pct))}>{pctText(x.pct)}</td>
+                        <td className={cn("whitespace-nowrap px-2 py-2 text-right font-mono text-xs", pctColor(x.net))}>{signedYi(x.net)}</td>
+                        <td className={cn("whitespace-nowrap px-2 py-2 text-right font-mono text-xs", pctColor(x.hotMoney))}>{signedYi(x.hotMoney)}</td>
+                        <td className="min-w-[24rem] px-2 py-2 text-xs leading-5 text-muted-foreground">{x.reason || "—"}</td>
+                      </tr>
                     ))}
-                  </div>
-                </div>
-              ))}
-            </div>
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                展示当天全部榜单；同一只股票的不同上榜原因分别保留，净额不相加。
+                {D.entries > D.rows.length && ` 取数层共 ${D.entries} 条，同代码同原因重复上报已合并为 ${D.rows.length} 条。`}
+              </p>
+            </>
           )}
-          <p className="mt-2 text-[11px] text-muted-foreground">同一只可能因几条上榜理由各出现一次(统计区间不同),净额不相加,每只只列一条。</p>
         </GlassCard>
       </Section>
 

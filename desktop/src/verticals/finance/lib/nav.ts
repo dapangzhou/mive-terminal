@@ -3,10 +3,10 @@
  *
  * 最多两级。只有一个页面的一级栏目直接是链接；有几个页面的是一组：一级文字进第一个页面，旁边的三角展开二级。
  * 页面里自己的小分类（资讯来源、GPU 租金、持仓里的收益 / 流水 / 体检 / 回放）只在页面里切，不占侧栏。
- * 例外是产业研究：二级直接是各板块，每个配图标；点「产业研究」本身进全部板块一览（overview），不在二级里重复列（Simon 2026-10-09 定）。
+ * 例外是产业研究：二级直接是各板块，每个配图标；点「产业研究」本身进全部板块一览（overview），不在二级里重复列。
  * 板块名单和图标在 `data/sectors.json`，这个文件不读 JSON —— 侧栏用 `withSectors()` 把名单拼进来，README 栏目表把各板块合成一行。
  *
- * 顺序按炒股的人每天的先后（Simon 2026-10-09 定）：先看自己的股票怎么样（首页），再复盘，再看产业资讯、做产业研究，
+ * 顺序按投研日常使用先后排列：先看自己的股票怎么样（首页），再复盘，再看产业资讯、做产业研究，
  * 最后才是研究工具；候选池放研究工具最后。
  */
 export const NAV_ICONS = [
@@ -19,7 +19,15 @@ export const NAV_ICONS = [
 export type NavIcon = (typeof NAV_ICONS)[number];
 export const isNavIcon = (x: unknown): x is NavIcon => typeof x === "string" && (NAV_ICONS as readonly string[]).includes(x);
 
-export interface NavPage { to: string; label: string; icon: NavIcon }
+export interface NavPage {
+  to: string;
+  label: string;
+  icon: NavIcon;
+  /** 静态报告页：新标签打开，和全球新闻 / 雷达 / A股盘中一致 */
+  newTab?: boolean;
+  /** 新标签打开时的真实地址（如静态目录要带结尾斜杠，避免一次 301） */
+  href?: string;
+}
 export interface NavSection {
   /** 一级栏目名；同时是展开状态的存储键的一部分 */
   label: string;
@@ -36,6 +44,7 @@ export interface NavSection {
 export const NAV_SECTIONS: NavSection[] = [
   { label: "首页", icon: "Home", pages: [{ to: "/", label: "首页", icon: "Home" }] },
   { label: "每日复盘", icon: "Activity", pages: [{ to: "/daily-review", label: "每日复盘", icon: "Activity" }] },
+  { label: "收盘复盘", icon: "FileText", pages: [{ to: "/close-review", label: "收盘复盘", icon: "FileText", newTab: true, href: "/close-review/" }] },
   { label: "产业资讯", icon: "Radar", pages: [
     { to: "/intel", label: "资讯雷达", icon: "Radar" },
     { to: "/signals", label: "产业信号", icon: "Thermometer" },

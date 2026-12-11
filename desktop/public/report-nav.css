@@ -1,0 +1,186 @@
+/* 静态报告页统一顶栏：全球新闻 / 美股雷达 / A股盘中 / 收盘复盘共用 */
+.report-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line, var(--rule, #2a2d33));
+  background: rgba(14, 15, 17, 0.90);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+body > .report-nav {
+  max-width: 1060px;
+  margin: 0 auto 14px;
+  padding: 8px 20px;
+}
+html[data-theme="light"] .report-nav {
+  background: rgba(247, 246, 243, 0.92);
+  border-bottom-color: var(--line, var(--rule, #ded8cf));
+}
+.report-nav-left,
+.report-nav-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.report-nav-right {
+  margin-left: auto;
+  gap: 6px;
+}
+.report-nav-sep {
+  color: var(--faint, var(--muted, #6b7280));
+  user-select: none;
+}
+.report-nav a {
+  color: var(--muted, #a6abb5);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.report-nav a.report-home {
+  font-weight: 600;
+  color: var(--text, var(--ink, #e4e6ea));
+}
+.report-nav a:hover {
+  color: var(--accent, #ff5a1f);
+  text-decoration: underline;
+}
+.report-nav a:focus-visible,
+.report-theme-btn:focus-visible {
+  outline: 2px solid var(--accent, #ff5a1f);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.report-nav-sites {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.report-nav-sites::-webkit-scrollbar {
+  display: none;
+}
+.report-nav-sites a.report-site-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--muted, #a6abb5);
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.report-nav-sites a.report-site-link:hover {
+  text-decoration: none;
+  color: var(--accent, #ff5a1f);
+  background: rgba(255, 90, 31, 0.08);
+}
+.report-nav-sites a.report-site-link.active,
+.report-nav-sites a.report-site-link[aria-current="page"] {
+  background: rgba(255, 90, 31, 0.15);
+  color: var(--accent, #ff5a1f);
+  font-weight: 600;
+}
+html[data-theme="light"] .report-nav a {
+  color: var(--muted, #5c6470);
+}
+html[data-theme="light"] .report-nav a.report-home {
+  color: var(--text, #1f2328);
+}
+html[data-theme="light"] .report-nav a:hover {
+  color: var(--accent, #b23a0b);
+}
+html[data-theme="light"] .report-nav-sites a.report-site-link:hover {
+  background: rgba(178, 58, 11, 0.08);
+}
+html[data-theme="light"] .report-nav-sites a.report-site-link.active,
+html[data-theme="light"] .report-nav-sites a.report-site-link[aria-current="page"] {
+  background: rgba(178, 58, 11, 0.12);
+  color: var(--accent, #b23a0b);
+}
+.report-theme-btn {
+  appearance: none;
+  border: 1px solid var(--line, var(--rule, #2a2d33));
+  background: transparent;
+  color: var(--muted, #a6abb5);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+}
+html[data-theme="light"] .report-theme-btn {
+  color: var(--muted, #5c6470);
+  border-color: var(--line, var(--rule, #ded8cf));
+}
+.report-theme-btn:hover {
+  color: var(--accent, #ff5a1f);
+  border-color: var(--accent, #ff5a1f);
+}
+/* 报告页自带的窄屏字号下限用 `body,div,a{font-size:max(11px,1em)!important}` 会把这一行放大到 16px；
+   这里用类选择器 + !important 把它压回 12px，同时保证移动端 ≥32px 触达热区。 */
+@media (max-width: 640px) {
+  .report-nav,
+  .report-nav a,
+  .report-theme-btn {
+    font-size: 12px !important;
+  }
+  .report-nav {
+    margin-bottom: 10px;
+    padding: 8px 6px;
+    gap: 6px 8px;
+  }
+  body > .report-nav {
+    padding: 8px 14px;
+  }
+  .report-nav-left {
+    order: 1;
+  }
+  .report-nav-right {
+    order: 2;
+    margin-left: auto;
+  }
+  .report-nav-sites {
+    order: 3;
+    flex: 1 0 100%;
+    padding-top: 6px;
+    border-top: 1px solid var(--line, var(--rule, #2a2d33));
+  }
+  .report-nav a,
+  .report-theme-btn,
+  .vai-launch--nav {
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+@media (forced-colors: active) {
+  .report-nav {
+    background: Canvas;
+    color: CanvasText;
+    border-bottom-color: ButtonText;
+    backdrop-filter: none;
+  }
+  .report-nav a,
+  .report-theme-btn {
+    color: CanvasText;
+    border-color: ButtonText;
+  }
+  .report-nav-sites a[aria-current="page"] {
+    outline: 2px solid Highlight;
+  }
+}

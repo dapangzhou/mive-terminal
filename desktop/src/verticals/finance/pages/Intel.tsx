@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { TrendingUp, FileText, Newspaper, Rss, RefreshCw, Loader2, ExternalLink, AlertCircle, Sparkles, Lightbulb, Star } from "lucide-react";
+import { TrendingUp, FileText, Newspaper, Rss, Loader2, ExternalLink, Sparkles, Lightbulb, Star, Copy, Check, Square } from "lucide-react";
 import { MarkdownView } from "../../../core/ai/MarkdownView";
 import { noRemoteImages } from "../../../core/ai/noRemoteImages";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { PageTabs } from "@/components/ui/PageTabs";
+import { RefreshButton } from "@/components/ui/RefreshButton";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { useArchiveThenRefresh } from "../../../core/data/useArchiveThenRefresh";
+import { useWatchState } from "@/hooks/useWatchState";
+import { isSignedInRole, useAuth } from "@/lib/auth";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
 import { SaveNoteButton } from "@/components/ui/SaveNoteButton";
@@ -28,7 +34,7 @@ const TABS = [
   { key: "events", label: "事件概率", icon: TrendingUp, integrated: true, desc: "全球宏观预期概率 —— 预测市场的公开定价（Polymarket / Kalshi），只读、免登录" },
 ];
 
-interface Digest { loading?: boolean; text?: string; err?: string; needKey?: boolean }
+interface Digest { loading?: boolean; text?: string; thinking?: string; status?: string; err?: string; needKey?: boolean }
 interface TitleTranslation {
   status: "running" | "done" | "partial" | "need-key";
   done: number;
@@ -39,6 +45,8 @@ interface TitleTranslation {
 function InvestmentNewsPanel() {
   const [active, setActive] = useState("ai");
   const [digests, setDigests] = useState<Record<string, Digest>>({});
+  const digestAbortRef = useRef<Record<string, AbortController>>({});
+  const [digestCopiedKey, setDigestCopiedKey] = useState<string | null>(null);
   const [bulk, setBulk] = useState<{ running: boolean; done: number; total: number }>({ running: false, done: 0, total: 0 });
   const [titleTranslations, setTitleTranslations] = useState<Record<string, TitleTranslation>>({});
   // 浏览器禁用存储时，连读 localStorage 这个属性都会抛错：放进 try，读不到就当没有缓存（审计 C10）
@@ -140,19 +148,67 @@ function InvestmentNewsPanel() {
 
   const genDigest = async (ind: Industry) => {
     if (aiReady.blocked) { setDigests((d) => ({ ...d, [ind.key]: { needKey: true } })); return; }
-    setDigests((d) => ({ ...d, [ind.key]: { loading: true } }));
+    digestAbortRef.current[ind.key]?.abort();
+    const ac = new AbortController();
+    digestAbortRef.current[ind.key] = ac;
+    setDigests((d) => ({ ...d, [ind.key]: { loading: true, status: "AI 正在读取该赛道资讯…" } }));
     const ctx = ind.items.slice(0, 25).map((it) => `[${it.time}] ${it.source}｜${displayedHeadlineTranslation(it, translationCache.current) || it.title}`).join("\n");
-    // 资讯放在页面数据那一段：放进问题里，英文标题没翻译时 25 条就超过手打问题的 4000 字上限
     const prompt =
       `根据页面数据里「${ind.name}」赛道的近期资讯，提炼「今日要点」3-5 条：每条一句话（≤40 字），` +
-      `只客观陈述重要事件 / 趋势，不推荐标的、不预测涨跌、不构成建议。直接用「- 」列点，不要多余前后缀。`;
+      `陈述重要事件 / 趋势，可以给出明确的方向性判断与关注优先级，判断要有资讯依据；不编造数据。直接用「- 」列点，不要多余前后缀。`;
+    let rafId = 0;
+    const cancelRaf = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : (id: number) => clearTimeout(id);
     try {
       let acc = "";
+      let thinkAcc = "";
+      let statusAcc = "AI 正在读取该赛道资讯…";
+      const hasRaf = typeof requestAnimationFrame === "function";
+      const flushDigest = () => {
+        rafId = 0;
+        setDigests((d) => ({
+          ...d,
+          [ind.key]: {
+            ...d[ind.key],
+            loading: true,
+            ...(acc ? { text: acc } : {}),
+            ...(thinkAcc ? { thinking: thinkAcc } : {}),
+            status: statusAcc,
+          },
+        }));
+      };
+      const scheduleFlush = () => {
+        if (!hasRaf) { flushDigest(); return; }
+        if (!rafId) rafId = requestAnimationFrame(flushDigest);
+      };
       await chatStream([{ role: "user", content: prompt }], `${ind.name}赛道资讯：\n${ctx}`, {
-        onDelta: (t) => { acc += t; setDigests((d) => ({ ...d, [ind.key]: { text: acc } })); },
-      });
+        onDelta: (t) => {
+          acc += t;
+          statusAcc = "";
+          scheduleFlush();
+        },
+        onThinking: (t) => {
+          thinkAcc += t;
+          if (!acc) statusAcc = "深度思考中…";
+          scheduleFlush();
+        },
+        onStatus: (s) => {
+          if (s) {
+            statusAcc = s;
+            scheduleFlush();
+          }
+        },
+      }, ac.signal);
+      if (rafId) { cancelRaf(rafId); rafId = 0; }
+      setDigests((d) => ({ ...d, [ind.key]: { loading: false, text: acc, ...(thinkAcc ? { thinking: thinkAcc } : {}) } }));
     } catch (e) {
+      if (rafId) { cancelRaf(rafId); rafId = 0; }
+      if (ac.signal.aborted || (e instanceof DOMException && e.name === "AbortError")) {
+        setDigests((d) => ({ ...d, [ind.key]: { ...d[ind.key], loading: false } }));
+        return;
+      }
       setDigests((d) => ({ ...d, [ind.key]: { err: e instanceof ApiError ? e.message : "生成失败" } }));
+    } finally {
+      if (digestAbortRef.current[ind.key] === ac) delete digestAbortRef.current[ind.key];
     }
   };
 
@@ -196,24 +252,16 @@ function InvestmentNewsPanel() {
               {bulk.running ? `提炼中 ${bulk.done}/${bulk.total}` : "一键提炼全部要点"}
             </button>
           )}
-          <button onClick={refresh} disabled={refreshing || bulk.running}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
-            {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            {refreshing ? "抓取中…" : "刷新"}
-          </button>
+          <RefreshButton onClick={refresh} loading={refreshing} busyLabel="抓取中…" disabled={bulk.running} />
         </div>
       </div>
 
-      {err && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" /> {err}
-        </div>
-      )}
+      {err && <ErrorBanner>{err}</ErrorBanner>}
 
       {!hasData && !err ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">
+        <EmptyState className="rounded-lg border border-dashed border-border/70 p-8 text-muted-foreground">
           还没有抓取资讯，点上方<b className="text-foreground">「刷新」</b>拉取（约 20-40 秒）。
-        </div>
+        </EmptyState>
       ) : (
         <>
           {/* 赛道筛选 —— 暖橙边框 pill */}
@@ -221,13 +269,13 @@ function InvestmentNewsPanel() {
             {industries.map((ind) => (
               <button key={ind.key} onClick={() => setActive(ind.key)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors",
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
                   active === ind.key
-                    ? "border-primary bg-primary/15 font-medium text-primary shadow-glow"
-                    : "border-primary/25 text-muted-foreground hover:border-primary/60 hover:text-foreground",
+                    ? "border-primary bg-primary/15 font-medium text-primary"
+                    : "border-border/70 bg-muted/25 text-muted-foreground hover:border-primary/50 hover:text-foreground",
                 )}>
                 <span className="h-2 w-2 rounded-full" style={{ background: ind.accent }} />
-                {ind.name}<span className="text-muted-foreground/50">{ind.items.length}</span>
+                {ind.name}<span className="text-muted-foreground">{ind.items.length}</span>
               </button>
             ))}
           </div>
@@ -261,20 +309,56 @@ function InvestmentNewsPanel() {
 
               {/* 今日要点总结框（暖橙框） */}
               <div className="mb-4 rounded-xl border border-primary/30 bg-primary/5 p-4">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-sm font-semibold text-primary">
                     <Lightbulb className="h-4 w-4" /> 今日要点 · {cur.name}
                   </span>
-                  {(dg?.text || dg?.err || dg?.needKey) && (
-                    <button onClick={() => genDigest(cur)} className="text-xs text-muted-foreground hover:text-primary">重新提炼</button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {dg?.loading && (
+                      <button
+                        type="button"
+                        onClick={() => digestAbortRef.current[cur.key]?.abort()}
+                        className="inline-flex items-center gap-1 rounded border border-primary/40 px-2 py-0.5 text-xs text-primary hover:bg-primary/10"
+                      >
+                        <Square className="h-2.5 w-2.5" /> 停止
+                      </button>
+                    )}
+                    {!dg?.loading && (dg?.text || dg?.err || dg?.needKey) && (
+                      <button onClick={() => genDigest(cur)} className="text-xs text-muted-foreground hover:text-primary">重新提炼</button>
+                    )}
+                  </div>
                 </div>
-                {dg?.loading ? (
-                  <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> AI 正在读这个赛道的资讯…</p>
+                {dg?.thinking && (
+                  <details open={Boolean(dg.loading && !dg.text)} className="mb-2 rounded-lg border border-border/60 bg-background/50 p-2 text-xs">
+                    <summary className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-foreground">
+                      思考过程（{dg.thinking.length} 字）
+                    </summary>
+                    <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-muted-foreground">{dg.thinking}</pre>
+                  </details>
+                )}
+                {dg?.loading && !dg?.text ? (
+                  <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> {dg.status || "AI 正在读这个赛道的资讯…"}</p>
                 ) : dg?.text ? (
                   <>
                     <div className="prose prose-sm dark:prose-invert max-w-none text-foreground"><MarkdownView components={noRemoteImages}>{dg.text}</MarkdownView></div>
-                    <div className="mt-2"><SaveNoteButton kind="今日要点" title={`${cur.name} 今日要点`} content={dg.text} /></div>
+                    {!dg.loading && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(dg.text!).then(() => {
+                              setDigestCopiedKey(cur.key);
+                              window.setTimeout(() => setDigestCopiedKey((k) => (k === cur.key ? null : k)), 1800);
+                            }).catch(() => {});
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          {digestCopiedKey === cur.key ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
+                          {digestCopiedKey === cur.key ? "已复制" : "复制要点"}
+                        </button>
+                        <SaveNoteButton kind="今日要点" title={`${cur.name} 今日要点`} content={dg.text} />
+                      </div>
+                    )}
                   </>
                 ) : dg?.needKey ? (
                   <p className="text-sm text-muted-foreground">Agent 还没有可用模型。<Link to="/settings" className="text-primary">先选择模型</Link>，即可一键提炼本赛道今日要点。</p>
@@ -296,19 +380,19 @@ function InvestmentNewsPanel() {
                 {cur.items.length === 0 ? (
                   cur.error
                     ? <p className="py-6 text-center text-sm text-warning">这个赛道这次没取到（{cur.error}），不是没有更新。稍后点「刷新」再试</p>
-                    : <p className="py-6 text-center text-sm text-muted-foreground/60">近 {data!.recent_days} 天该赛道暂无更新</p>
+                    : <p className="py-6 text-center text-sm text-muted-foreground">近 {data!.recent_days} 天该赛道暂无更新</p>
                 ) : (
                   cur.items.map((it, i) => {
                     const zh = displayedHeadlineTranslation(it, translationCache.current);
                     const translated = Boolean(zh && zh !== it.title);
                     return (
                       <a key={i} href={it.url} target="_blank" rel="noreferrer"
-                        className="group flex items-start gap-3 border-b border-border/30 pb-2 text-sm last:border-0">
-                        <span className="w-24 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground/70">{it.time}</span>
-                        <span className="w-20 shrink-0 truncate pt-0.5 text-xs text-muted-foreground">{it.source}</span>
+                        className="cv-row group flex items-start gap-3 border-b border-border/30 pb-2 text-sm last:border-0">
+                        <span className="w-24 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">{it.time}</span>
+                        <span className="w-24 shrink-0 truncate pt-0.5 text-xs text-muted-foreground sm:w-28">{it.source}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block group-hover:text-primary">{zh || it.title}</span>
-                          {translated && <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground/65">{it.title}</span>}
+                          {translated && <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{it.title}</span>}
                         </span>
                         <ExternalLink className="mt-1 h-3 w-3 shrink-0 text-muted-foreground/0 group-hover:text-primary/60" />
                       </a>
@@ -332,8 +416,16 @@ interface Feed { rows: FeedRow[]; failed: string[] }
 const MAX_ROWS = 60;
 
 function WatchlistFeed({ kind }: { kind: "filings" | "news" }) {
-  const [codes, setCodes] = useState<string[]>(loadWatch);
+  const auth = useAuth();
+  const guest = auth.ready && !isSignedInRole(auth.role);
+  // 首屏先渲染外壳、自选在后台水合：先读快照，水合完成再补上并重拉
+  const watchState = useWatchState();
+  const [codes, setCodes] = useState<string[]>(() => watchState.codes.length ? watchState.codes : loadWatch());
   const [depNote, setDepNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!watchState.ready || !watchState.codes.length) return;
+    setCodes((cur) => (cur.length ? cur : watchState.codes));
+  }, [watchState.ready, watchState.codes]);
 
   // 打开先给存档、后台再刷：这里要按关注列表逐个拉，条数一多就是好几秒
   const load = useCallback(async (doRefresh: boolean): Promise<Feed> => {
@@ -392,10 +484,18 @@ function WatchlistFeed({ kind }: { kind: "filings" | "news" }) {
     else rerun();
   };
 
+  if (guest) {
+    return <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">访客不读取私人自选；登录或注册账号后，这里会汇总你关注股票的{kind === "filings" ? "公告" : "新闻"}。</div>;
+  }
+  if (!watchState.ready && !codes.length) {
+    return <div role="status" className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">正在读取自选…</div>;
+  }
   if (!codes.length) {
     return (
-      <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">
-        还没有关注股票。到<Link to="/daily-review" className="text-primary">「每日复盘」</Link>加自选（6 位代码），这里会汇总它们的{kind === "filings" ? "公告" : "新闻"}。
+      <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">
+        {watchState.error
+          ? `自选台账没读出来：${watchState.error}。左侧「自选股」页可以重试。`
+          : <>还没有关注股票。到<Link to="/my-stocks?tab=watch" className="text-primary">「自选股」</Link>加自选（6 位代码），这里会汇总它们的{kind === "filings" ? "公告" : "新闻"}。</>}
       </div>
     );
   }
@@ -414,17 +514,11 @@ function WatchlistFeed({ kind }: { kind: "filings" | "news" }) {
           {loading && <span className="text-[11px]">正在取…（这一页还没有存档）</span>}
           {staleNote && <span className="text-[11px] text-warning">{staleNote}</span>}
         </span>
-        <button onClick={refresh} disabled={loading || refreshing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
-          {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {refreshing ? "拉取中…" : "刷新"}
-        </button>
+        <RefreshButton onClick={refresh} loading={refreshing} busyLabel="拉取中…" disabled={loading} />
       </div>
 
       {err && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" /> {err}
-        </div>
+        <ErrorBanner>{err}</ErrorBanner>
       )}
 
       {failed.length > 0 && (
@@ -437,13 +531,13 @@ function WatchlistFeed({ kind }: { kind: "filings" | "news" }) {
         <p className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> 正在汇总关注股的{kind === "filings" ? "公告" : "新闻"}…</p>
       ) : err && !data ? null : rows.length === 0 ? (
         // ↑ 全部没取到、也没有存档：上面的错误条已经说了，不能再在下面写「近期暂无」（审计第二轮 C8）
-        <p className="py-8 text-center text-sm text-muted-foreground/60">{failed.length ? `取到的 ${codes.length - failed.length} 只` : "关注列表里的个股"}近期暂无{what}。</p>
+        <p className="py-8 text-center text-sm text-muted-foreground">{failed.length ? `取到的 ${codes.length - failed.length} 只` : "关注列表里的个股"}近期暂无{what}。</p>
       ) : (
         <div className="space-y-2">
           {rows.map((r, i) => (
             <a key={i} href={r.url || undefined} target={r.url ? "_blank" : undefined} rel="noreferrer"
               className={cn("group flex items-baseline gap-3 border-b border-border/30 pb-2 text-sm last:border-0", r.url && "cursor-pointer")}>
-              <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground/70">{(r.when || "").slice(kind === "filings" ? 0 : 5, kind === "filings" ? 10 : 16)}</span>
+              <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">{(r.when || "").slice(kind === "filings" ? 0 : 5, kind === "filings" ? 10 : 16)}</span>
               <span className="w-16 shrink-0 truncate text-xs text-primary/90" title={r.code}>{r.name}</span>
               {kind === "filings" && r.meta && <span className="hidden w-20 shrink-0 truncate text-xs text-muted-foreground sm:block">{r.meta}</span>}
               <span className="flex-1 group-hover:text-primary">{r.title}</span>
@@ -474,23 +568,26 @@ export function Intel() {
     <div>
       <PageHeader title="资讯雷达" subtitle="多来源资讯中心：AI 帮你跨源捞资讯、提炼要点" />
 
-      <div className="mb-4 flex flex-wrap gap-2">
-        {TABS.map(({ key, label, icon: Icon, integrated }) => (
-          <button key={key} onClick={() => navigate(`/intel/${key}`)} aria-pressed={tab === key}
-            className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-colors",
-              tab === key ? "bg-primary/15 font-medium text-primary shadow-glow" : "text-muted-foreground hover:bg-muted/50")}>
-            <Icon className="h-4 w-4" /> {label}
-            {integrated && <span className="rounded-full bg-primary/20 px-1.5 py-0.5 text-[9px] font-medium text-primary">集成</span>}
-          </button>
-        ))}
-      </div>
+      <PageTabs
+        label="资讯栏目"
+        value={tab}
+        onChange={(key) => navigate(`/intel/${key}`)}
+        options={TABS.map(({ key, label, icon, integrated }) => ({
+          key,
+          label,
+          icon,
+          badge: integrated
+            ? <span className="rounded-full bg-primary/20 px-1.5 py-0.5 text-[9px] font-medium text-foreground">集成</span>
+            : undefined,
+        }))}
+      />
 
       <GlassCard glow>
         <div className="mb-3 flex items-center gap-2">
           <cur.icon className="h-5 w-5 text-primary" />
-          <h3 className="font-semibold">{cur.label}</h3>
+          <h2 className="font-semibold">{cur.label}</h2>
           {/* ⚠️ 徽章上印的是**源名**,不是"已接入" —— 别的 tab 接入了别的源,不能共用这一个标签 */}
-          {cur.key === "investment-news" && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">investment-news</span>}
+          {cur.key === "investment-news" && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-foreground">investment-news</span>}
         </div>
         {cur.key === "investment-news" ? (
           <InvestmentNewsPanel />
@@ -503,13 +600,13 @@ export function Intel() {
         ) : (
           <>
             <p className="text-sm text-muted-foreground">{cur.desc}</p>
-            <div className="mt-4 rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">该数据源规划中——可先用右侧「Investment News」看 12 赛道公开资讯，或用「A 股公告 / 公开新闻」看关注股动态。</div>
+            <div className="mt-4 rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">该数据源规划中——可先用右侧「Investment News」看 12 赛道公开资讯，或用「A 股公告 / 公开新闻」看关注股动态。</div>
           </>
         )}
       </GlassCard>
 
-      <p className="mt-3 text-[11px] text-muted-foreground/60">
-        只做公开信息聚合、不做推荐、不预测涨跌。公告 / 新闻均来自你关注列表里个股的公开披露与公开源；赛道资讯已按合规词表过滤。今日要点由本地 Agent 组织数据，再交给你选择的模型完成推理。
+      <p className="mt-3 text-[11px] text-muted-foreground">
+        公开信息聚合 + AI 要点解读（会给出明确的方向性判断，仅供研究参考）。公告 / 新闻均来自你关注列表里个股的公开披露与公开源；赛道资讯已按合规词表过滤。今日要点由本地 Agent 组织数据，再交给你选择的模型完成推理。
       </p>
       <Disclaimer />
     </div>
@@ -541,17 +638,14 @@ function EventsPanel() {
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
         <span>{`共 ${data.items.length} 份合约`}</span>
         {data.partial && <span className="text-warning">· 部分源没取到，这不是完整清单</span>}
-        <span className="text-[11px] text-muted-foreground/60">{`更新于 ${data.updated}`}</span>
+        <span className="text-[11px] text-muted-foreground">{`更新于 ${data.updated}`}</span>
         {refreshing && (
           <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
             <Loader2 className="h-3 w-3 animate-spin" /> 刷新中（下面是上次的存档）
           </span>
         )}
         {staleNote && <span className="text-[11px] text-warning">{staleNote}</span>}
-        <button onClick={refresh} disabled={refreshing}
-          className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-0.5 text-[11px] hover:text-foreground disabled:opacity-50">
-          <RefreshCw className="h-3 w-3" /> 刷新
-        </button>
+        <RefreshButton onClick={refresh} loading={refreshing} className="px-2 py-0.5 text-[11px]" />
       </p>
 
       {[...byTopic.entries()].map(([topic, items]) => (
@@ -559,7 +653,7 @@ function EventsPanel() {
           <h4 className="mb-2 text-xs font-semibold text-muted-foreground">{topic}</h4>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="text-[11px] text-muted-foreground/70">
+              <thead className="text-[11px] text-muted-foreground">
                 <tr>
                   <th className="px-2 py-1 text-left font-normal">合约在问什么</th>
                   <th className="px-2 py-1 text-right font-normal">概率</th>
@@ -571,7 +665,7 @@ function EventsPanel() {
               <tbody>
                 {items.map((it, i) => (
                   <tr key={`${it.title}-${i}`} className="border-t border-border/40">
-                    <td className="px-2 py-2">{it.title}{it.leg && <span className="ml-1 text-[11px] text-muted-foreground/60">（{it.leg}）</span>}</td>
+                    <td className="px-2 py-2">{it.title}{it.leg && <span className="ml-1 text-[11px] text-muted-foreground">（{it.leg}）</span>}</td>
                     <td className="px-2 py-2 text-right font-mono font-semibold">
                       {pctShare(it.prob, 1)}
                     </td>

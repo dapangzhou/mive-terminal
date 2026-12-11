@@ -4,17 +4,25 @@ import test from "node:test";
 import { NAV_SECTIONS } from "../src/verticals/finance/lib/nav.ts";
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
-test("侧栏两级：一级栏目固定顺序、二级收进组里、接入 AI 固定在底部，保留真实 AI 入口", () => {
+test("侧栏两级：一级栏目固定顺序、二级收进组里，接入 AI 固定在底部且只给管理员", () => {
   const layout = read("verticals/finance/components/layout/Layout.tsx");
   // 2026-10 Simon：左侧栏目太多要合并成两级（方案与 Codex gpt-6-astra 讨论定稿）；
-  // 10-09 Simon 重排：先看自己的股票（首页）→ 复盘 → 产业资讯 → 产业研究 → 研究工具（候选池放最后）
-  assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ["首页", "每日复盘", "产业资讯", "产业研究", "研究工具", "我的股票", "资料库", "接入 AI"]);
+  // 先看自己的股票（首页）→ 复盘 → 产业资讯 → 产业研究 → 研究工具（候选池放最后）
+  assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ["首页", "每日复盘", "收盘复盘", "产业资讯", "产业研究", "研究工具", "我的股票", "资料库", "接入 AI"]);
   assert.deepEqual(NAV_SECTIONS.map((s) => s.pages.map((p) => p.label)), [
-    ["首页"], ["每日复盘"], ["资讯雷达", "产业信号"], [], ["个股深挖", "多空辩论", "回测", "候选池"],
+    ["首页"], ["每日复盘"], ["收盘复盘"], ["资讯雷达", "产业信号"], [], ["个股深挖", "多空辩论", "回测", "候选池"],
     ["自选与持仓", "事件日历", "提醒"], ["我的研报", "研究记录"], ["接入 AI"],
   ]);
   assert.deepEqual(NAV_SECTIONS.filter((s) => s.pinned).map((s) => s.label), ["接入 AI"]);
-  assert.match(layout, /\{MAIN_SECTIONS\.map\(renderSection\)\}[\s\S]*?\{PINNED_SECTIONS\.map\(renderSection\)\}/, "接入 AI 在导航下面单独一块，不随导航滚动");
+  assert.match(layout, /const admin = auth\.role === "admin";/, "侧栏要读管理员身份");
+  assert.match(layout, /const signedIn = isSignedInRole\(auth\.role\);/, "侧栏要区分已登录账号与访客");
+  assert.match(layout, /LAYOUT_GATED_PREFIXES = \["\/my-stocks", "\/calendar", "\/inbox", "\/my-reports", "\/notes"\]/, "敏感页统一在 Layout 拦");
+  assert.match(layout, /PRIVATE_NAV_LABELS = new Set\(\["我的股票", "资料库"\]\)/, "访客不显示个人台账栏目");
+  assert.match(layout, /<AdminOnlyNotice title=\{currentTitle\}/, "敏感页直输地址显示登录提示");
+  assert.match(layout, /signedIn && <div[^>]*>\{PINNED_SECTIONS\.map\(renderSection\)\}/, "接入 AI 仅给已登录账号渲染");
+  assert.match(layout, /signedIn && <Link to="\/settings"/, "品牌区的 AI 状态入口也仅给已登录账号");
+  assert.ok(layout.indexOf("{MAIN_SECTIONS.slice(1).map(renderSection)}") < layout.indexOf("signedIn && <div"), "接入 AI 在导航下面单独一块");
+  assert.ok(layout.indexOf("</nav>") < layout.indexOf("signedIn && <div"), "接入 AI 不随导航一起滚动");
   // 页面里的小分类（资讯来源、GPU 租金）只在页面里切，不占侧栏 —— 但页面里必须真的能切到
   assert.doesNotMatch(layout, /\/intel\/|\/signals\//);
   // 例外：产业研究的各板块列在侧栏二级里（Simon 10-09），名单读产业研究页同一份数据
@@ -40,7 +48,7 @@ test("侧栏两级：一级栏目固定顺序、二级收进组里、接入 AI �
   // 侧栏收成图标时，点一级图标弹出二级；Escape 关掉并把焦点还给图标
   assert.match(layout, /e\.key === "Escape"\) \{ e\.preventDefault\(\); setFlyout\(null\); flyoutOpener\.current\?\.focus\(\); \}/);
   assert.match(layout, /aria-haspopup="true" aria-expanded=\{flyout\?\.label === s\.label\}/);
-  assert.match(layout, /const currentTitle = navTitle\(pathname, SECTIONS\);/);
+  assert.match(layout, /const currentTitle = pathname === "\/login" \? "登录" : pathname === "\/admin" \? "后台数据" : navTitle\(pathname, SECTIONS\);/);
   assert.doesNotMatch(layout, /FinanceAiConsole|consoleOpen|vr-ai-console|openAgent|打开普通对话/);
   // 2026-10-14 部署方要求:侧栏页脚去掉三个外链(品牌站 / 作者社交 / GitHub),
   // 只保留「收起侧栏」功能按钮 —— 这条棘轮改为守住"一个外链都不许再出现"
@@ -94,7 +102,7 @@ test("左上角使用产品自己的矢量标记，不增加外部请求或品�
   const mark = read("verticals/finance/components/ui/BrandMark.tsx");
   assert.match(layout, /<BrandMark/);
   assert.doesNotMatch(layout, /LineChart/);
-  assert.match(layout, /to="\/" aria-label="Vibe Research 首页"/);
+  assert.match(layout, /to="\/" aria-label="Mive Terminal 首页"/);
   assert.match(mark, /viewBox="0 0 64 64"/);
   assert.match(mark, /aria-hidden="true" focusable="false"/);
   assert.match(mark, /stroke="currentColor"/);

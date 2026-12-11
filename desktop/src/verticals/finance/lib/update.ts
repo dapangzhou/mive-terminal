@@ -1,5 +1,5 @@
 /**
- * 新版提示(后端 GET/POST /update)。后端每天去 GitHub 查一次最新正式发布(没查成隔一小时再试);
+ * 版本状态读取(后端 GET/POST /update)。独立部署模式已关闭外部自动检查。
  * 这里只负责把「有新版」说成人话:免安装包和源码安装的升级做法不一样。
  */
 export interface UpdateInfo {
@@ -37,7 +37,7 @@ export function upgradeSteps(install: UpdateInfo["install"]): string {
 
 /** 设置页的状态一句话:关着 / 没查过 / 查失败 / 已是最新 / 有新版 / 这一版已跳过 */
 export function updateStatusText(u: UpdateInfo): string {
-  if (u.env_disabled) return "已用环境变量 VRA_UPDATE_CHECK=0 关掉，不会联网检查。";
+  if (u.env_disabled) return "独立部署版本，已关闭外部自动更新检查。";
   if (!u.enabled) return "已关掉，不会联网检查。";
   if (u.error) return `上次检查没成功：${u.error}`;
   if (!u.checked_at || !u.latest) return "还没检查过。";

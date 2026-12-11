@@ -156,10 +156,20 @@ test("首页合计按币种分开、不换汇相加；只算拿到现价的，�
   assert.deepEqual(homeTotals([]), []);
 });
 
-test("首页：指数在上、自选与持仓、再是对话；行情只在开盘时段快刷，隐私模式遮金额", () => {
-  const home = read("pages/Home.tsx");
-  assert.ok(home.indexOf("<HomeDashboard />") < home.indexOf("<FinanceHomeAgent />"), "先看自己的股票，再问问题");
-  assert.ok(home.indexOf("<FinanceHomeAgent />") < home.indexOf("data-feature-grid"));
+test("首页先提供研究输入，再展示公开行情；个人台账只给管理员", async () => {
+  await withRenderer(async (r) => {
+    const { Home } = await r.load("/src/verticals/finance/pages/Home.tsx");
+    const { MemoryRouter } = await r.load("react-router-dom");
+    const html = r.html(MemoryRouter, { children: createElement(Home) });
+    const input = html.indexOf("<textarea");
+    const market = html.indexOf("大盘与全球指数");
+    assert.ok(input >= 0 && market >= 0, "研究输入与行情均应实际渲染");
+    assert.ok(input < market, "用户不必先越过行情与持仓才能输入研究问题");
+    assert.match(html, /<textarea[^>]*rows="2"/, "首页输入框要容纳两行提示，不能把占位文案裁掉");
+    assert.match(html, /<textarea[^>]*name="message"/, "输入框要有 name，浏览器表单语义才完整");
+    assert.doesNotMatch(textOf(html), /我的自选|我的持仓/, "访客首页不渲染部署者的自选与持仓");
+    assert.match(textOf(html), /大盘与全球指数/);
+  });
   const dash = read("components/HomeDashboard.tsx");
   assert.ok(dash.indexOf("<MarketStrip") < dash.indexOf("<WatchCard") && dash.indexOf("<WatchCard") < dash.indexOf("<HoldingsCard"));
   assert.match(dash, /useLiveQuotes\(codes, true\)/);
@@ -196,4 +206,35 @@ test("首页合计不提示「几只当日盈亏没算进来」：那几只照�
     assert.match(text, /有买卖或送转/, "当日有买卖的那一行照样写原因");
   });
   assert.equal(homeTotals(rows)[0]!.day_missing, 2, "计算不变：当日买入和送转的两只仍不算进当日合计");
+});
+
+test("首页加载占位符保留行情第三行、时间槽和持仓空态的稳定高度", async () => {
+  await withRenderer(async (r) => {
+    const { HoldingsCard, LiveNote, MarketStrip } = await r.load("/src/verticals/finance/components/HomeDashboard.tsx");
+    const { MemoryRouter } = await r.load("react-router-dom");
+    const live = { quotes: {}, polling: false, updatedAt: null, error: null };
+    const strip = { data: null, err: false, loading: false, live: false, at: null, refresh: () => {} };
+
+    const market = textOf(r.html(MarketStrip, { strip }));
+    assert.equal((market.match(/加载中… — —/g) ?? []).length, 8, "每个指数占位都有名称、价格和涨跌三行");
+
+    const loadingPage = () => createElement(MemoryRouter, null, createElement(HoldingsCard, {
+      view: null, err: null, rows: [], live, pending: () => false,
+    }));
+    const emptyPage = () => createElement(MemoryRouter, null, createElement(HoldingsCard, {
+      view: { holdings: [], trades: [], issues: [], migration_pending: 0 }, err: null, rows: [], live, pending: () => false,
+    }));
+    const loading = r.html(loadingPage, {});
+    const empty = r.html(emptyPage, {});
+    assert.match(textOf(loading), /正在读持仓…/);
+    assert.match(textOf(empty), /还没有持仓记录。 去记一笔/);
+    assert.match(loading, /min-h-\[5\.5rem\]/, "加载态预留可容纳窄屏空态说明的高度");
+    assert.match(empty, /min-h-\[5\.5rem\]/, "空态沿用相同预留高度");
+
+    const withoutTime = r.html(LiveNote, { polling: false, updatedAt: null, error: null });
+    const withTime = r.html(LiveNote, { polling: false, updatedAt: Date.UTC(2026, 0, 1, 10, 32), error: null });
+    assert.match(textOf(withoutTime), /休市或页面在后台 · 不自动刷新/);
+    assert.match(textOf(withTime), /休市或页面在后台 · 不自动刷新 18:32/);
+    assert.match(withoutTime, /w-\[2\.25rem\]/, "时刻未返回时也保留同宽时间槽");
+  });
 });

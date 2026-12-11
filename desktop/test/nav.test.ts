@@ -64,6 +64,16 @@ test("产业研究的二级直接是各板块（按名单顺序、各带图标�
   assert.equal(NAV_SECTIONS.find((s) => s.label === "产业研究")!.pages.length, 0, "原数据不被改动");
 });
 
+test("静态报告入口：收盘复盘和另外三个一样新标签打开", () => {
+  const close = NAV_SECTIONS.find((s) => s.label === "收盘复盘")!;
+  assert.equal(close.pages[0]!.to, "/close-review");
+  assert.equal(close.pages[0]!.newTab, true);
+  assert.equal(close.pages[0]!.href, "/close-review/", "新标签直接开静态目录，少一次 301");
+  const layout = readFileSync(new URL("../src/verticals/finance/components/layout/Layout.tsx", import.meta.url), "utf8");
+  assert.match(layout, /if \(newTab\)/, "单页一级要识别 newTab");
+  assert.match(layout, /target="_blank"/, "静态报告入口必须新标签打开");
+});
+
 test("旧地址跳转：带上原来的查询参数和锚点，再切到对应分页", () => {
   assert.equal(movedUrl("/my-stocks", "", "", "watch"), "/my-stocks?tab=watch");
   assert.equal(movedUrl("/research", "?symbol=600519", "", "debate"), "/research?symbol=600519&tab=debate");

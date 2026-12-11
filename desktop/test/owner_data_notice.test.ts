@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { textOf, withRenderer } from "./helpers/render.ts";
 
 const SRC = path.resolve(import.meta.dirname, "../src");
 
@@ -40,10 +41,45 @@ test("每个展示部署者台账的页面都挂了「这是部署者的数据�
     assert.ok(text.includes(`<OwnerDataNotice what="${what}"`), `${file} 的 what 应是「${what}」`);
     assert.match(text, /import \{ OwnerDataNotice \} from "@\/components\/ui\/OwnerDataNotice";/, `${file} 缺 import`);
   }
-  // 组件本身要说清三件事(别只有一句含糊的提示)
+  // 组件本身要清楚区分已登录隔离工作区与访客只读态
   const notice = read("verticals/finance/components/ui/OwnerDataNotice.tsx");
-  for (const phrase of ["部署者", "任何访客都能看到", "删除", "公开"]) {
+  for (const phrase of ["私人隔离工作区", "访客只读提示", "物理隔离", "不会跨账号共享", "私密"]) {
     assert.ok(notice.includes(phrase), `OwnerDataNotice 要说明「${phrase}」`);
+  }
+});
+
+test("隔离空间提示跟随真实角色（visitor / user / admin），不向访客承诺写权限", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    await withRenderer(async (r) => {
+      const { OwnerDataNotice } = await r.load("/src/verticals/finance/components/ui/OwnerDataNotice.tsx");
+      const { fetchAuth } = await r.load("/src/verticals/finance/lib/auth.ts");
+
+      globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, role: "visitor" }));
+      await fetchAuth(true);
+      const visitorText = textOf(r.html(OwnerDataNotice, { what: "自选与持仓" }));
+      assert.match(visitorText, /访客只读提示：.*自选与持仓.*登录后使用/);
+      assert.match(visitorText, /当前身份：访客/);
+      assert.match(visitorText, /私密/);
+
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        ok: true,
+        role: "user",
+        user: { id: "u_1234567890abcdef", username: "alice", display_name: "Alice", role: "user", status: "active", daily_chat_limit: 20, daily_deep_limit: 1, report_quota_mb: 50, created_at: "2026-11-24T00:00:00Z", last_login_at: null },
+      }));
+      await fetchAuth(true);
+      const userText = textOf(r.html(OwnerDataNotice, { what: "自选与持仓" }));
+      assert.match(userText, /私人隔离工作区：.*自选与持仓.*专属于当前账号（\s*Alice\s*）/);
+      assert.match(userText, /物理隔离/);
+
+      globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, role: "admin", admin_user: "owner" }));
+      await fetchAuth(true);
+      const adminText = textOf(r.html(OwnerDataNotice, { what: "自选与持仓" }));
+      assert.match(adminText, /私人隔离工作区：.*管理员（\s*owner\s*）/);
+      assert.match(adminText, /物理隔离/);
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 

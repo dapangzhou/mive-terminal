@@ -71,9 +71,9 @@ const REPORT_ID_RE = /^[0-9a-f]{32}$/;
 // 设硬上限而不是永久 queued，避免配置/宪法错误发生在 prepareRunDir 前时前端无限轮询。
 const STARTUP_GRACE_MS = 60_000;
 
-function bindingPath(ctx: Pick<ServiceContext, "dataRoot">, runId: string): string {
+function bindingPath(ctx: Pick<ServiceContext, "dataRoot" | "userDataRoot">, runId: string): string {
   if (!RUN_ID_RE.test(runId)) throw new DeepExecutionError("resume_not_found", "Deep 运行编号无效");
-  return safePath(ctx, "task-runs", `${runId}.json`);
+  return safePath({ dataRoot: ctx.userDataRoot ?? ctx.dataRoot }, "task-runs", `${runId}.json`);
 }
 
 function validBinding(value: unknown, runId: string): value is DeepRunBinding {
@@ -88,13 +88,13 @@ function validBinding(value: unknown, runId: string): value is DeepRunBinding {
     typeof item.created_at === "string" && Number.isFinite(Date.parse(item.created_at));
 }
 
-function readBinding(ctx: Pick<ServiceContext, "dataRoot">, runId: string): DeepRunBinding {
+function readBinding(ctx: Pick<ServiceContext, "dataRoot" | "userDataRoot">, runId: string): DeepRunBinding {
   const value = readJsonIfExists<unknown>(bindingPath(ctx, runId));
   if (!validBinding(value, runId)) throw new DeepExecutionError("resume_not_found", "找不到可恢复的 Deep 任务绑定");
   return value;
 }
 
-function saveBinding(ctx: Pick<ServiceContext, "dataRoot">, binding: DeepRunBinding): void {
+function saveBinding(ctx: Pick<ServiceContext, "dataRoot" | "userDataRoot">, binding: DeepRunBinding): void {
   const file = bindingPath(ctx, binding.run_id);
   atomicWrite(file, JSON.stringify(binding, null, 2) + "\n");
   restrictPrivateFile(file);

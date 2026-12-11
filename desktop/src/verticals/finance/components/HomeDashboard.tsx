@@ -5,15 +5,16 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { MoveButtons, PRIVATE_SORT_TITLE, ReorderToggle, SortTh } from "@/components/ui/SortTh";
 import { api } from "@/lib/api";
 import { backend } from "@/lib/backend";
-import { loadWatch } from "@/lib/watchlist";
+import { useWatchState } from "@/hooks/useWatchState";
 import { readCostMethod, type HoldingsView } from "@/lib/holdings";
-import { homeHoldings, homeTotals, type HomeHolding } from "@/lib/homeDashboard";
+import { homeHoldings, homeTotals, liveQuoteCodes, type HomeHolding } from "@/lib/homeDashboard";
 import { isMarketTrading } from "@/lib/marketSymbol";
-import { useLiveQuotes } from "@/hooks/useLiveQuotes";
+import { LIVE_INTERVAL_MS, useLiveQuotes } from "@/hooks/useLiveQuotes";
 import { useTableSort } from "@/hooks/useTableSort";
 import { HOLDINGS_ORDER_KEY, useRowOrder } from "@/hooks/useRowOrder";
 import { applyOrder, currencyRank, sortRows, visibleOrder, visibleSort, type SortValue } from "@/lib/tableSort";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
+import { isSignedInRole, useAuth } from "@/lib/auth";
 import { hideIf } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 import { cnClock, cnDateTime } from "@/lib/time";
@@ -22,15 +23,18 @@ import { pctValue } from "@/lib/pct";
 import { OwnerDataNotice } from "@/components/ui/OwnerDataNotice";
 
 /**
- * 首页上半部分：先看市场和自己的股票，再往下才是对话（Simon 2026-10-09：「大家不会想上来就问问题，而是看自己的股票到底怎么样」）。
+ * 首页上半部分：先看市场和自己的股票，再往下才是对话（开屏优先看持仓与市场概况，再进入研报问答）。
  *
- * - 指数条：A 股四大指数 + 美股、港股四个指数，一次请求取齐。三地任一开盘且页面在前台时每 15 秒刷新，其余时间不刷。
- * - 自选、持仓：现价走同一路实时行情（交易时段、页面在前台时每次取完隔 3 秒再取；休市只取一次）。
+ * - 指数条：A 股四大指数 + 美股、港股四个指数，一次请求取齐。三地任一开盘且页面在前台时每 30 秒刷新，其余时间不刷。
+ * - 自选、持仓：现价走同一路实时行情（交易时段、页面在前台时每次取完隔 10 秒再取；休市只取一次）。
+ *   首屏等持仓读出来再问一次「自选+持仓」，不再先问自选、回来后又整份重问。
+ *   这两个节奏是照**跨境链路**定的：3 秒/15 秒在源站与用户隔着海时是持续的小请求，换不来更快的快照。
+ * - 行情是快照，不是逐笔；频率再高也不代表上游更新了。
  * - 持仓的数量和成本来自交易流水重放，盈亏在这里按现价算；金额在隐私模式下遮住，百分比照常显示。
  * 只读：不开始研究、不调模型、不改台账。
  */
 
-const STRIP_MS = 15_000;
+export const STRIP_MS = 30_000;
 const STRIP_IDLE_MS = 60_000;
 const WATCH_SHOWN = 10;
 const MARKETS = ["CN", "HK", "US"] as const;
@@ -43,6 +47,8 @@ const signedMoney = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : 
 /** 取数时刻:一律显示**北京时间**(用户要求;本机时区渲染会让出国访问看到别的时刻) */
 const clock = (ms: number) => cnClock(ms);
 const NUM = "whitespace-nowrap text-right font-mono tabular-nums";
+// 加载、空持仓之间切换时保留一块刚好容纳窄屏三行说明的高度，不用原先 py-8 留出过多空白。
+const HOLDINGS_PLACEHOLDER = "grid min-h-[5.5rem] content-center px-3 py-3 text-center text-sm";
 
 /**
  * 首页持仓表每列按什么排。两行的格子按下面那行的百分比排：百分比能跨币种比，金额不能；
@@ -56,7 +62,7 @@ const holdGroup = (r: HomeHolding, k: string) => (k === "market_value" || k === 
 /** 隐私模式下被遮住的列（市值、当日盈亏金额）：不按它们排，记着的排序也先不用 */
 const HOLD_MASKED: readonly string[] = ["market_value", "day_pnl"];
 
-/** 指数条：开盘时 15 秒一刷；休市、页面切走时只留一个心跳，切回来立刻补一次 */
+/** 指数条：开盘时 30 秒一刷；休市、页面切走时只留一个心跳，切回来立刻补一次 */
 function useMarketStrip() {
   const [data, setData] = useState<Awaited<ReturnType<typeof api.marketStrip>> | null>(null);
   const [err, setErr] = useState(false);
@@ -100,18 +106,26 @@ function useMarketStrip() {
 }
 
 function IndexTile({ name, tag, price, change, title }: { name: string; tag: string; price: number | null; change: number | null; title?: string }) {
+  const barTone = change == null || change === 0 ? "bg-border/60" : change > 0 ? "bg-danger/70" : "bg-success/70";
   return (
-    <div className="min-w-0 bg-card px-3 py-2" title={title}>
-      <p className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
-        <span className="truncate">{name}</span><span className="shrink-0 text-muted-foreground/50">{tag}</span>
+    <div className="relative min-w-0 bg-card px-3 py-2.5 transition-colors hover:bg-muted/20" title={title}>
+      <span aria-hidden="true" className={cn("absolute inset-x-0 top-0 h-[2px]", barTone)} />
+      <p className="flex items-center justify-between gap-1.5 truncate text-[11px] text-muted-foreground">
+        <span className="truncate font-medium text-foreground/85">{name}</span>
+        {tag && <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">{tag}</span>}
       </p>
-      <p className={cn("mt-0.5 font-mono text-[15px] font-semibold leading-6 tabular-nums", tone(change))}>{price == null ? "—" : price.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}</p>
-      <p className={cn("font-mono text-[11px]", tone(change))}>{pct(change)}</p>
+      <p className={cn("mt-1 font-mono text-[15px] font-semibold leading-6 tabular-nums", tone(change))}>{price == null ? "—" : price.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+      <p className={cn("font-mono text-[11px] tabular-nums", tone(change))}>{pct(change)}</p>
     </div>
   );
 }
 
-function MarketStrip({ strip }: { strip: ReturnType<typeof useMarketStrip> }) {
+/** 始终占用 HH:mm 的宽度，避免取数时刻返回后在窄屏把状态条挤到新行。 */
+function TimeSlot({ at, title }: { at: number | null; title?: string }) {
+  return <span className="ml-1.5 inline-block w-[2.25rem] font-mono tabular-nums" title={at === null ? undefined : title} aria-hidden={at === null ? true : undefined}>{at === null ? "\u00a0" : clock(at)}</span>;
+}
+
+export function MarketStrip({ strip }: { strip: ReturnType<typeof useMarketStrip> }) {
   const { data, err, loading, live, at, refresh } = strip;
   return (
     <section aria-labelledby="home-market" className="glass mb-2.5 overflow-hidden">
@@ -119,8 +133,8 @@ function MarketStrip({ strip }: { strip: ReturnType<typeof useMarketStrip> }) {
         <h2 id="home-market" className="flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-primary" /> 大盘与全球指数</h2>
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           {err && <span className="text-warning">{data ? "这次没刷新成功，显示的是上一次的" : "指数没取到，请稍后刷新；不代表市场没有变化"}</span>}
-          {!err && <span>{live ? "交易时段 · 每 15 秒刷新" : "休市或页面在后台 · 不自动刷新"}</span>}
-          {at && <span className="font-mono">{clock(at)}</span>}
+          {!err && <span>{live ? `交易时段 · 每 ${STRIP_MS / 1000} 秒刷新` : "休市或页面在后台 · 不自动刷新"}</span>}
+          <TimeSlot at={at} />
           <button onClick={refresh} disabled={loading} title="立即刷新" aria-label="刷新指数" className="hover:text-primary disabled:opacity-50">
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
           </button>
@@ -134,7 +148,11 @@ function MarketStrip({ strip }: { strip: ReturnType<typeof useMarketStrip> }) {
               title={g.note || (g.fetched_at ? `取数：${cnDateTime(g.fetched_at)}` : undefined)} />)}
           </>
           : Array.from({ length: 8 }, (_, i) => (
-            <div key={i} className="bg-card px-3 py-2 text-[11px] text-muted-foreground">{err ? "未取到" : "加载中…"}<p className="mt-0.5 font-mono text-[15px] leading-6 text-muted-foreground/40">—</p></div>
+            <div key={i} className="bg-card px-3 py-2 text-[11px] text-muted-foreground">
+              <p>{err ? "未取到" : "加载中…"}</p>
+              <p className="mt-0.5 font-mono text-[15px] leading-6 text-muted-foreground">—</p>
+              <p className="font-mono text-[11px] text-muted-foreground">—</p>
+            </div>
           ))}
       </div>
       <p className="border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">腾讯行情快照，不是逐笔实时；指数只看涨跌，不代表个股。</p>
@@ -142,32 +160,36 @@ function MarketStrip({ strip }: { strip: ReturnType<typeof useMarketStrip> }) {
   );
 }
 
-function LiveNote({ polling, updatedAt, error }: { polling: boolean; updatedAt: number | null; error: string | null }) {
+export function LiveNote({ polling, updatedAt, error }: { polling: boolean; updatedAt: number | null; error: string | null }) {
   return (
     <span className="text-[11px] text-muted-foreground">
-      {error ? <span className="text-warning">{error}</span> : polling ? "交易时段 · 实时刷新" : "休市或页面在后台 · 不自动刷新"}
-      {updatedAt && <span className="ml-1.5 font-mono" title="所显示价格中最早的取数时刻；不是成交时间，上游可能延迟">{clock(updatedAt)}</span>}
+      {error ? <span className="text-warning">{error}</span> : polling ? `交易时段 · 每 ${LIVE_INTERVAL_MS / 1000} 秒刷新` : "休市或页面在后台 · 不自动刷新"}
+      <TimeSlot at={updatedAt} title="所显示价格中最早的取数时刻；不是成交时间，上游可能延迟" />
     </span>
   );
 }
 
-function WatchCard({ codes, quotes, live }: { codes: string[]; quotes: ReturnType<typeof useLiveQuotes>["quotes"]; live: ReturnType<typeof useLiveQuotes> }) {
+function WatchCard({ codes, quotes, live, ready, error }: { codes: string[]; quotes: ReturnType<typeof useLiveQuotes>["quotes"]; live: ReturnType<typeof useLiveQuotes>; ready: boolean; error: string | null }) {
   const [all, setAll] = useState(false);
   const shown = all ? codes : codes.slice(0, WATCH_SHOWN);
   return (
     <GlassCard className="min-w-0 overflow-hidden p-0 lg:col-span-2">
       <div className="workspace-panel-head flex-wrap">
-        <h2 className="flex items-center gap-1.5"><Star className="h-3.5 w-3.5 text-primary" /> 我的自选<span className="text-xs font-normal text-muted-foreground">（{codes.length}）</span></h2>
+        <h2 className="flex items-center gap-1.5"><Star className="h-3.5 w-3.5 text-primary" /> 我的自选<span className="text-xs font-normal text-muted-foreground">（{ready ? codes.length : "…"}）</span></h2>
         <Link to="/my-stocks?tab=watch" className="inline-flex items-center gap-1 text-xs text-primary">管理自选<ArrowRight className="h-3.5 w-3.5" /></Link>
       </div>
-      {codes.length === 0 ? (
+      {!ready ? (
+        <p role="status" className="px-3 py-8 text-center text-sm text-muted-foreground">正在读取自选…</p>
+      ) : error && codes.length === 0 ? (
+        <p className="px-3 py-8 text-center text-sm text-muted-foreground">暂时读不到自选，见上方原因；<Link to="/my-stocks?tab=watch" className="text-primary">去自选页重试</Link>。</p>
+      ) : codes.length === 0 ? (
         <p className="px-3 py-8 text-center text-sm text-muted-foreground">还没有自选股。<Link to="/my-stocks?tab=watch" className="text-primary">去添加</Link>，代码、名称、拼音都行。</p>
       ) : <>
         <div className="flex justify-end border-b border-border px-3 py-1"><LiveNote polling={live.polling} updatedAt={live.updatedAt} error={live.error} /></div>
         <div className="overflow-x-auto">
-          <table className="data-table">
+          <table className="data-table table-fixed">
             <thead><tr>
-              <th>名称</th><th className="text-right">现价</th><th className="text-right">涨跌</th>
+              <th className="w-1/2">名称</th><th className="text-right">现价</th><th className="text-right">涨跌</th>
             </tr></thead>
             <tbody>
               {shown.map((c) => {
@@ -175,7 +197,7 @@ function WatchCard({ codes, quotes, live }: { codes: string[]; quotes: ReturnTyp
                 return (
                   <tr key={c}>
                     <td className="min-w-[6.5rem] max-w-[10rem]">
-                      <Link to={`/research?symbol=${encodeURIComponent(c)}`} title="在个股深挖看走势、财报和事件回看" className="block truncate font-medium hover:text-primary">{q?.name || c}</Link>
+                      <Link to={`/research?symbol=${encodeURIComponent(c)}`} title="在个股深挖看走势、财报和事件回看" className="block truncate font-medium hover:text-primary">{q?.name && q.name !== c ? q.name : c}</Link>
                       <span className="font-mono text-[10px] text-muted-foreground">{c}</span>
                     </td>
                     <td className={cn("whitespace-nowrap text-right font-mono tabular-nums", tone(q?.change_pct))}>{q?.price ?? "—"}</td>
@@ -224,11 +246,11 @@ export function HoldingsCard({ view, err, rows, live, pending }: {
         <h2 className="flex items-center gap-1.5"><Wallet className="h-3.5 w-3.5 text-primary" /> 我的持仓<span className="text-xs font-normal text-muted-foreground">（{rows.length}）</span></h2>
         <Link to="/my-stocks?tab=hold" className="inline-flex items-center gap-1 text-xs text-primary">记一笔、看收益<ArrowRight className="h-3.5 w-3.5" /></Link>
       </div>
-      {err ? <p role="status" className="px-3 py-8 text-center text-sm text-destructive">持仓没读出来（{err}），请稍后再试；这不表示没有持仓。</p>
-        : view === null ? <p role="status" className="px-3 py-8 text-center text-sm text-muted-foreground">正在读持仓…</p>
+      {err ? <p role="status" className={cn(HOLDINGS_PLACEHOLDER, "text-destructive")}>持仓没读出来（{err}），请稍后再试；这不表示没有持仓。</p>
+        : view === null ? <p role="status" className={cn(HOLDINGS_PLACEHOLDER, "text-muted-foreground")}>正在读持仓…</p>
         : rows.length === 0 ? (
-          <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-            还没有持仓记录。<Link to="/my-stocks?tab=hold" className="text-primary">去记一笔</Link>（买入、卖出、分红都记，或导入券商导出的表格）。
+          <p className={cn(HOLDINGS_PLACEHOLDER, "text-muted-foreground")}>
+            还没有持仓记录。<Link to="/my-stocks?tab=hold" className="text-primary underline underline-offset-2">去记一笔</Link>（买入、卖出、分红都记，或导入券商导出的表格）。
           </p>
         ) : <>
           {/* 合计：一种币一行，各列上下对齐；金额不换算、不跨币种相加 */}
@@ -327,19 +349,26 @@ export function HoldingsCard({ view, err, rows, live, pending }: {
 
 export function HomeDashboard() {
   const strip = useMarketStrip();
-  const [watch] = useState<string[]>(loadWatch);
+  const auth = useAuth();
+  const admin = auth.ready && isSignedInRole(auth.role);
+  // 首屏先渲染外壳；自选台账在后台水合，快照到了再原地补上（见 main.tsx / useWatchState）
+  const watchState = useWatchState();
+  const watch = watchState.codes;
   const [view, setView] = useState<HoldingsView | null>(null);
   const [holdErr, setHoldErr] = useState<string | null>(null);
   useEffect(() => {
+    if (!admin) return;
     let off = false;
     backend.holdings(readCostMethod()).then(
       (v) => { if (!off) setView(v); },
       (e: unknown) => { if (!off) setHoldErr(e instanceof Error ? e.message : String(e)); },
     );
     return () => { off = true; };
-  }, []);
+  }, [admin]);
   const heldCodes = useMemo(() => homeHoldings(view ?? { holdings: [], trades: [] }, {}).map((h) => h.code), [view]);
-  const key = [...new Set([...watch, ...heldCodes])].join(",");
+  // 持仓还没读出来（成功或失败都算读完）就先别问行情：否则先按自选问一遍，名单一变又整份重问。
+  const holdingsReady = view !== null || holdErr !== null;
+  const key = liveQuoteCodes(watch, heldCodes, holdingsReady).join(",");
   // 🔴 按内容记：每次渲染都是新数组的话，实时行情那边会当成名单变了、立刻重取
   const codes = useMemo(() => (key ? key.split(",") : []), [key]);
   const live = useLiveQuotes(codes, true);
@@ -350,12 +379,19 @@ export function HomeDashboard() {
   return (
     <div className="mb-2.5">
       <MarketStrip strip={strip} />
-      {/* 公开部署没有登录:下面两块(关注股资讯 / 自选与持仓)是**部署者**的台账,如实标注 */}
-      <OwnerDataNotice what="自选与持仓" />
-      <div className="grid items-start gap-2.5 lg:grid-cols-5">
-        <WatchCard codes={watch} quotes={live.quotes} live={live} />
-        <HoldingsCard view={view} err={holdErr} rows={rows} live={live} pending={pending} />
-      </div>
+      {admin && <>
+        {/* 自选与持仓是**部署者**的台账；访客不请求、不渲染，避免把个人数据带到公开页 */}
+        <OwnerDataNotice what="自选与持仓" />
+        {watchState.error && (
+          <p role="alert" className="mb-2.5 rounded-lg border border-warning/30 bg-warning/[0.06] px-3 py-2 text-xs text-warning">
+            自选台账没读出来：{watchState.error}。下面先按空列表显示，<Link to="/my-stocks?tab=watch" className="underline underline-offset-2">去自选页重试</Link>。
+          </p>
+        )}
+        <div className="grid items-start gap-2.5 lg:grid-cols-5">
+          <WatchCard codes={watch} quotes={live.quotes} live={live} ready={watchState.ready} error={watchState.error} />
+          <HoldingsCard view={view} err={holdErr} rows={rows} live={live} pending={pending} />
+        </div>
+      </>}
     </div>
   );
 }

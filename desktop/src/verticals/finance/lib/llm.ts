@@ -1,7 +1,7 @@
 /**
  * 用户的模型配置（**持久保存在当前浏览器 localStorage，不进仓库或后端配置**）+ 对话调用。
  *
- * 🔴 口径与开源版 Vibe-Research 对齐 —— 那一份经过真实用户验证：
+ * 🔴 模型密钥与对话通道约定：
  *    用户在「接入 AI」页选模型、粘自己的 key → 存本地 → **随请求发给后端**(本机开发就是本机;公开部署是远端那台) →
  *    后端把它拼进一个临时 env 交给引擎。**配置文件 / 日志 / 账本一个字节都碰不到。**
  *
@@ -17,6 +17,7 @@ import { ApiError, backend } from "./backend.ts";
 import { parseHeadlineTranslations, type HeadlineTranslationInput } from "./headlineTranslation.ts";
 import { clearUserLlm, loadUserLlm, readAiRuntime, saveUserLlm, type LlmConfig } from "./llmStore.ts";
 import { newAnalysisSession } from "./analysisSession.ts";
+import { readThinkingPref } from "../../../core/ai/thinkingPref.ts";
 
 export type { LlmConfig };
 // ⚠️ 存取一律走 llmStore —— 这里再抄一份实现，迟早两边判定不一致
@@ -36,6 +37,8 @@ export interface ChatResult {
 
 export interface ChatHandlers {
   onDelta?: (text: string) => void;
+  onThinking?: (text: string) => void;
+  onStatus?: (status: string) => void;
   onTool?: (tool: string, args: Record<string, unknown>) => void;
 }
 
@@ -69,6 +72,9 @@ export function loadLlm(): LlmConfig | null {
  * ⚠️ `context` 拼在问题前面 —— 上游用它把"当前这一页在看什么"带进去。
  * 每次页面分析使用新会话，只发最后一条用户消息与本次页面上下文；
  * 需要连续对话的入口使用 useAiChat 管理自己的会话，不调用本函数。
+ *
+ * 2026-11-14 起真正流式:正文增量经 handlers.onDelta **逐段**给出(今日要点 / 每日复盘
+ * 的调用方本来就是累加写法,此前整段一次性给,现在字逐段上屏)。返回值仍是完整终稿。
  */
 export async function chatStream(
   messages: ChatMsg[],
@@ -81,16 +87,22 @@ export async function chatStream(
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
 
   const message = context ? `【当前页面的数据】\n${context}\n\n【问题】\n${last.content}` : last.content;
-  // ⚠️ 用户那份由 `backend.chat` 自己带上（见 llmStore.ts 里那条"防线只守一个入口等于没有"）
-  const r = await backend.chat(message, newAnalysisSession("page-analysis"), signal);
+  // ⚠️ 用户那份由 `backend.chatStream` 自己带上（见 llmStore.ts 里那条"防线只守一个入口等于没有"）
+  const r = await backend.chatStream(message, newAnalysisSession("page-analysis"), signal, undefined, {
+    onDelta: (t) => { if (!signal?.aborted) { handlers.onStatus?.(""); handlers.onDelta?.(t); } },
+    onThinking: (t) => { if (!signal?.aborted) handlers.onThinking?.(t); },
+    onTool: (name, state) => {
+      if (!signal?.aborted) handlers.onStatus?.(state === "start" ? `正在调用 ${name}…` : `${name} 完成`);
+    },
+  }, readThinkingPref());
   // 用户中途关面板 / 换问题:结果照样回来了,但不往界面上写(与上游 abort 行为一致)
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
 
-  const content = r.redacted
-    ? `${r.reply}\n\n> ⚠️ 有 ${r.redacted} 行触发产出红线被移除(不给操作建议)。`
-    : r.reply;
-  handlers.onDelta?.(content);
-  return { content, trace: [], rounds: 1 };
+  const note = r.redacted
+    ? `\n\n> ⚠️ 有 ${r.redacted} 行触发产出红线被移除(不给操作建议)。`
+    : "";
+  if (note) handlers.onDelta?.(note);
+  return { content: r.reply + note, trace: [], rounds: 1 };
 }
 
 export function chat(messages: ChatMsg[], context: string): Promise<ChatResult> {

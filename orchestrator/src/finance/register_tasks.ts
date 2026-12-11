@@ -20,6 +20,7 @@ import { reviewTiers } from "./review_tiers.ts";
 import { earningsBrief } from "./earnings_brief.ts";
 import { shareCard } from "./share_card.ts";
 import { holdingsAct, holdingsPerf, holdingsView } from "./holdings_view.ts";
+import { tripwiresAct, tripwiresView } from "./tripwires.ts";
 
 registerDeepTargetResolver((dataRoot) => new FinanceDeepTargetResolver(dataRoot));
 // 定时提醒同样只在提供 API 的入口注册;真正开始按点运行的是 api.ts 的 main()
@@ -33,3 +34,4 @@ registerView({ id: "earnings_brief", label: "财报前瞻与复盘", run: earnin
 registerView({ id: "share_card", label: "研究分享卡", run: shareCard });
 registerView({ id: "holdings", label: "持仓", run: holdingsView, act: holdingsAct });
 registerView({ id: "holdings_perf", label: "持仓收益率", run: holdingsPerf });
+registerView({ id: "tripwires", label: "条件告警绊线", run: tripwiresView, act: tripwiresAct });

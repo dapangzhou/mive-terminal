@@ -1,0 +1,16 @@
+[Unit]
+Description=Update DB-IP Lite visitor geolocation databases
+Documentation=https://db-ip.com/db/lite.php
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+Nice=10
+ExecStart=/bin/bash /opt/vibe-research/deploy/update-geoip.sh
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=true

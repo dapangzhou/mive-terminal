@@ -132,8 +132,11 @@ export function configFromArgs(args: Record<string, string | boolean>, env: Node
   if (str(args.scenario)) scenario = JSON.parse(fs.readFileSync(str(args.scenario)!, "utf8")) as Scenario;
   const repoRoot = str(args["repo-root"]) ?? repoRootFromHere();
   const providerOverride = optionValue(args, "provider");
-  const pc = loadProductConfig(repoRoot, { userConfigPath: str(args.config), env, providerOverride });
+  const sharedRoot = String(env.VRA_SHARED_DATA_ROOT ?? "").trim();
+  const sharedConfigPath = str(args.config) ?? (sharedRoot ? path.join(path.resolve(sharedRoot), "config.json") : undefined);
+  const pc = loadProductConfig(repoRoot, { userConfigPath: sharedConfigPath, env, providerOverride });
   const dataRoot = pc.resolved.dataRoot;
+  const providerRoot = sharedRoot ? path.resolve(sharedRoot) : dataRoot;
   const noAgent = args["no-agent"] === true;
   const requestMeta = String(env[REQUEST_LLM_META_VAR] ?? "").trim();
   const cliModel = optionValue(args, "model");
@@ -144,10 +147,10 @@ export function configFromArgs(args: Record<string, string | boolean>, env: Node
     if (providerOverride !== undefined) throw new Error("请求级 AI 来源(由服务层给出)不能再用 --provider 覆盖");
     const llm = parseRequestLlmMeta(requestMeta, env);
     if (cliModel !== undefined) llm.model = cliModel;
-    runtime = resolveRuntimeProvider(repoRoot, dataRoot, llm, env);
+    runtime = resolveRuntimeProvider(repoRoot, providerRoot, llm, env);
     explicitModel = llm.model;
   } else if (!noAgent) {
-    runtime = resolveSelectedRuntime(repoRoot, dataRoot, undefined, env, { providerOverride, model: cliModel, userConfigPath: str(args.config) });
+    runtime = resolveSelectedRuntime(repoRoot, providerRoot, undefined, env, { providerOverride, model: cliModel, userConfigPath: sharedConfigPath });
     explicitModel = cliModel ?? pc.defaults.model ?? undefined;
   }
   if (runtime?.runtime === "local-agent" && cliModel !== undefined) {

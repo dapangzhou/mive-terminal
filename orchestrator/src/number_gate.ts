@@ -205,8 +205,21 @@ function unitsIn(text: string): string[] {
 
 export interface NumberGateResult { reply: string; masked: number }
 
+/**
+ * 私人部署开关(2026-11-14):关闭对话数字闸门。
+ * 默认开启;只有显式 VRA_AI_NUMBER_GATE=off / 0 / false / disabled 才关闭。
+ * 与 VRA_AI_REDLINE 同一组部署开关:红线已关的私人部署里,数字核对会把模型合理推算、
+ * 常识性数字也换成「（略※）」,回答被剪得支离破碎 —— 部署者可以显式关掉它。
+ * ⚠️ 关闭只影响**对话**;阶段报告与辩论的数字核对不受这个开关影响。
+ */
+export function numberGateDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = String(env.VRA_AI_NUMBER_GATE ?? "").trim().toLowerCase();
+  return v === "off" || v === "0" || v === "false" || v === "disabled";
+}
+
 /** 核对一段回答。`sources` 是本轮看得到的全部文字(消息、资料、工具结果、此前的对话)。 */
 export function gateNumbers(reply: string, sources: readonly string[]): NumberGateResult {
+  if (numberGateDisabled()) return { reply, masked: 0 };
   if (!reply.trim()) return { reply, masked: 0 };
   const rows = reply.split("\n");
   const code = codeBlockLines(rows);
@@ -272,3 +285,6 @@ export function gateNumbers(reply: string, sources: readonly string[]): NumberGa
 
 /** 写进提示词:先告诉模型会核对,它就会把自己算的数写成算式,少被略掉 */
 export const NUMBER_GATE_RULE = "回答里的数字会被逐个核对：要能在本轮给你的内容或工具结果里找到；自己算出来的数写出算式（如 A ÷ B = C）；举例用的数在那句话里写明「假设」。否则会被略去。";
+
+/** 提示词注入点用这一份:闸门关闭时不再告诉模型"数字会被略去"(那会让它无谓地自我审查)。 */
+export const numberGateRuleText = (): string => numberGateDisabled() ? "" : NUMBER_GATE_RULE;

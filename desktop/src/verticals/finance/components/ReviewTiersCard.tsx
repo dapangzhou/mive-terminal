@@ -43,7 +43,7 @@ export function ReviewTiersCard({ data, loading, error, bizDay, onRefresh }: {
       </p>
 
       {data.groups.length > 0 && <div className="mb-3 flex flex-wrap gap-2">
-        {data.tiers.map((t) => <span key={t.id} title={t.rule} className={cn("rounded-full border px-2.5 py-0.5 text-xs", t.industries ? TIER_TONE[t.id] : "border-border/50 text-muted-foreground/70")}>
+        {data.tiers.map((t) => <span key={t.id} title={t.rule} className={cn("rounded-full border px-2.5 py-0.5 text-xs", t.industries ? TIER_TONE[t.id] : "border-border/50 text-muted-foreground")}>
           {t.label} {t.industries} 个行业 · {t.stocks} 只
         </span>)}
       </div>}

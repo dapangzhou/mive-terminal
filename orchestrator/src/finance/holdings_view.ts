@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { localClock } from "../notify.ts";
 import type { LedgerIssue, LedgerRecord } from "../ledger.ts";
-import { ServiceError, ledgerCheck, ledgerInsertMany, ledgerList, ledgerRemove, ledgerSnapshot, ledgerUpsert, runTool, safePath, type ServiceContext } from "../service.ts";
+import { ServiceError, ledgerCheck, ledgerInsertMany, ledgerList, ledgerRemove, ledgerSnapshot, ledgerUpsert, runTool, safeUserPath, userRoot, type ServiceContext } from "../service.ts";
 import { SCHEDULE_TZ } from "./schedule.ts";
 import { COST_METHODS, replayOrder, replayTrades, tradeOf, tradeProblem, type CostMethod, type ReplayResult, type Trade } from "./holdings.ts";
 
@@ -173,7 +173,7 @@ function backupDir(ctx: ServiceContext, now: Date, prefix: string): string {
   const names = [`${prefix}-${day}`, `${prefix}-${day}-${p.hour}${p.minute}${p.second}`];
   for (let i = 2; i < 100; i++) names.push(`${prefix}-${day}-${p.hour}${p.minute}${p.second}-${i}`);
   for (const n of names) {
-    const dir = safePath(ctx, "ledger", n);
+    const dir = safeUserPath(ctx, "ledger", n);
     if (!fs.existsSync(dir)) return dir;
   }
   throw new ServiceError("backup_failed", "备份文件夹名用尽,请清理 ledger 里的旧备份后再试");
@@ -184,7 +184,7 @@ function backup(ctx: ServiceContext, now: Date, why: string, prefix = BACKUP_PRE
   fs.mkdirSync(dir, { recursive: true });
   const copied: string[] = [];
   for (const f of ["position.json", "trade.json"]) {
-    const src = safePath(ctx, "ledger", f);
+    const src = safeUserPath(ctx, "ledger", f);
     if (fs.existsSync(src)) { fs.copyFileSync(src, path.join(dir, f), fs.constants.COPYFILE_EXCL); copied.push(f); }
   }
   const at = localClock(now, SCHEDULE_TZ);
@@ -196,12 +196,12 @@ function backup(ctx: ServiceContext, now: Date, why: string, prefix = BACKUP_PRE
     ...copied.map((f) => `- ${f}${f === "position.json" ? ":旧持有记录(一只一条:数量 + 均价)" : ":改动前的交易流水"}`),
     ...(copied.includes("trade.json") ? [] : ["- (改动前还没有交易流水,所以没有 trade.json)"]),
     "",
-    "恢复:先退出 Vibe Research,把这里的文件复制回上一级 ledger 文件夹、覆盖同名文件;"
+    "恢复:先退出 Mive Terminal,把这里的文件复制回上一级 ledger 文件夹、覆盖同名文件;"
       + (copied.includes("trade.json") ? "" : "改动前没有 trade.json 的,把 ledger 里的 trade.json 删掉;") + "再打开就回到改动前。",
     "",
   ];
   fs.writeFileSync(path.join(dir, "README.md"), lines.join("\n"), { flag: "wx" });
-  return path.relative(path.resolve(ctx.dataRoot), dir).split(path.sep).join("/");
+  return path.relative(path.resolve(userRoot(ctx)), dir).split(path.sep).join("/");
 }
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

@@ -2,7 +2,9 @@
 //
 // 几个刻意的选择：
 // - 每次明确要求 fresh，跳过产品的 5 分钟缓存；上游仍可能延迟。
-// - 请求完成后等 3 秒再取，不承诺数据每 3 秒更新。
+// - 请求完成后等 10 秒再取，不承诺数据每 10 秒更新。**这个节奏是照跨境链路定的**：
+//   源站在海外时每 3 秒一个来回换不来更快的快照（腾讯本身就是快照行情），
+//   只会让移动网络的无线电和连接一直忙、页面更容易卡；要立刻看就点手动刷新。
 // - **递归 setTimeout 而不是 setInterval**：单次请求实测 ~750ms，网络一慢 setInterval
 //   会让请求首尾叠在一起。改成「上一次结束后再等 N 秒」，永远不会堆叠。
 // - **非交易时段自动暂停**：收盘后数据不再变化，继续轮询既无意义又给上游添压。
@@ -16,7 +18,7 @@ import { isAnyMarketTrading, tradingMarketSymbols } from "@/lib/marketSymbol";
 import { startPollLoop } from "@/lib/pollLoop";
 import { mergePolledQuotes, quoteFailure, quoteSnapshotTime } from "@/lib/quoteSnapshot";
 
-export const LIVE_INTERVAL_MS = 3000;
+export const LIVE_INTERVAL_MS = 10_000;
 const MAX_BACKOFF_MS = 30_000;
 
 /** 自选中任一市场开盘就轮询；空参数保留旧的 A 股语义。 */

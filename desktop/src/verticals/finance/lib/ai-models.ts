@@ -1,5 +1,5 @@
 /**
- * 接入 AI 的模型清单。结构与开源版 Vibe-Research 对齐（那一份经过真实用户验证），
+ * 接入 AI 的模型清单。结构与预设清单对齐，
  * 但**多一列「已实测」** —— 产品自带的 `providers/*.json` 模板记着官方地址、默认模型和
  * 已知不兼容项，有没有用真实 key 跑过看模板里的 `direct` 段；没有模板的按通用
  * OpenAI 兼容端点（Chat Completions）走，如实标成未实测。
@@ -10,7 +10,7 @@
  *
  * 🔴 **模型名不许凭印象编**。下面每个 id 的来源只有两处：
  *    ① 产品 `providers/*.json` 模板里的 `default_model`（建模板时实查过）；
- *    ② 开源版 Vibe-Research 的同一张表（真实用户在用）。
+ *    ② 预设经过真实调用验证的标准模型清单表。
  *    编一个看着像的名字出来，表现是"选了就报模型不存在"，而用户会以为是 key 的问题。
  *
  * 两档：
@@ -20,7 +20,7 @@
 
 export type ProviderId =
   | "deepseek" | "silicon" | "openai-api" | "minimax" | "openrouter"
-  | "groq" | "together" | "mimo" | "glm" | "kimi" | "qwen"
+  | "groq" | "together" | "mimo" | "glm" | "kimi" | "qwen" | "opencode-go"
   | "openai-compatible"
   | "cli-codex" | "cli-claude" | "cli-codebuddy";
 
@@ -42,6 +42,7 @@ export const isCliProvider = (p: string): boolean => p.startsWith("cli-");
 export const PROVIDER_BASE: Partial<Record<ProviderId, string>> = {
   // 有模板的几家与 providers/*.json 的 base_url 一致(2026-10-07 按各家官方文档核实)
   deepseek: "https://api.deepseek.com",
+  "opencode-go": "https://opencode.ai/zen/go/v1",
   "openai-api": "https://api.openai.com/v1",
   glm: "https://open.bigmodel.cn/api/paas/v4",
   kimi: "https://api.moonshot.cn/v1",
@@ -67,6 +68,7 @@ export const AI_MODELS: ModelConfig[] = [
   { id: "codebuddy", name: "WorkBuddy / CodeBuddy", description: "用本机 CodeBuddy 已登录账号，免 API key", provider: "cli-codebuddy" },
 
   // —— API 档（填自己的 key）。带模板的排前面；模型名与 providers/*.json 的说明一致 ——
+  { id: "deepseek-v4.1-flash", name: "OpenCode Go · DeepSeek V4.1 Flash 1017", description: "OpenCode Go 网关 · 已实测，填 OpenCode Go key", provider: "opencode-go" },
   { id: "deepseek-flash", name: "DeepSeek V4.1 Flash", description: "DeepSeek 官方 · 快而省", provider: "deepseek" },
   { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", description: "DeepSeek 官方 · 更强、更慢", provider: "deepseek" },
   { id: "mimo-v2.6-flash", name: "MiMo V2.6 Flash", description: "小米 MiMo 官方 · 快，日常首选", provider: "mimo" },

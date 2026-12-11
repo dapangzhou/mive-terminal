@@ -99,12 +99,14 @@ test("缺值不许拼成「—%」、百分数不许拼原始浮点(2026-10-17 �
   }
 });
 
-test("手写 tab 条有选中态语义:aria-pressed 跟着当前 tab(Signals / Intel)", () => {
-  // 这两处是自绘 tab(不是 ui/PageTabs),选中态以前只靠 CSS —— 读屏软件听不出"当前在哪一栏"
+test("页面分页统一用 PageTabs，选中态语义只维护一份（Signals / Intel）", () => {
+  // 以前这两处是自绘 tab，选中态靠 CSS；现在统一走 PageTabs（aria-pressed 在组件里）
   for (const f of ["verticals/finance/pages/Signals.tsx", "verticals/finance/pages/Intel.tsx"]) {
     const text = read(f);
-    assert.match(text, /aria-pressed=\{tab === key\}/, `${f} 的手写 tab 少了 aria-pressed`);
+    assert.match(text, /import \{ PageTabs \} from "@\/components\/ui\/PageTabs";/, `${f} 要复用 PageTabs`);
+    assert.match(text, /<PageTabs[\s\S]*?value=\{tab\}/, `${f} 的分页要受地址里的 tab 控制`);
   }
+  assert.match(read("verticals/finance/components/ui/PageTabs.tsx"), /aria-pressed=\{value === key\}/, "PageTabs 自己带选中态语义");
 });
 
 test("AiDock 浮层有对话框语义,触发按钮标了展开态(读屏才不会把它当普通内容)", () => {

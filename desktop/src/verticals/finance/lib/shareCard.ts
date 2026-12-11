@@ -28,7 +28,7 @@ export interface ShareCardResult {
 }
 
 export const STATEMENT = "只汇总这次研究取到的公开数据和数量,不含报告里的判断,不评分,不构成投资建议;数据以交易所和公司公告为准。";
-export const REPO_LINE = "由 Vibe-Research 生成 · github.com/dapangzhou/Vibe-Research";
+export const REPO_LINE = "由 Mive Terminal 生成 · mive.top";
 export const GAP_POINTER = "原因见报告「数据缺口」一节";
 export const GAP_KIND_LABEL: Record<GapKind, string> = {
   source_failed: "没取到", source_partial: "只取到一部分", upstream_missing: "缺上游数据没算", insufficient_periods: "期数不够没算",
@@ -305,7 +305,7 @@ function paint(ctx: ShareCtx, r: ShareCardResult, layout: CardLayout, spread: nu
 
   // 页眉:左边品牌,右边研究编号(和报告对得上);醒目标记竖版排在副标题下面,横版放右上角
   let y = land ? 64 : 96;
-  const kw = put(ctx, "VIBE RESEARCH · 研究分享卡", P, y, inner * 0.6, { size: land ? 24 : 28, weight: 600, color: PAL.accent });
+  const kw = put(ctx, "MIVE TERMINAL · 研究分享卡", P, y, inner * 0.6, { size: land ? 24 : 28, weight: 600, color: PAL.accent });
   put(ctx, `研究编号 ${r.run_id}`, W - P, y + 4, inner - kw - 32, { size: 22, color: PAL.muted }, "right");
   y += land ? 48 : 60;
   const flags = cardFlags(r);

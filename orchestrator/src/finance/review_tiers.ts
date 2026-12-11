@@ -10,6 +10,9 @@
  * 界面另按连板数数出梯队(几只首板、几只 2 板…),看这个行业是只有一只孤零零的高标,还是有一层层跟着的。
  * 没做的:板块内「头号股贡献占比」(按市值的龙头集中度)—— 要板块成分和市值全表,东财列表接口 2026-09 起取不到。
  */
+import fs from "node:fs";
+import path from "node:path";
+import { readJsonIfExists, writeJson } from "../fsutil.ts";
 import { localClock } from "../notify.ts";
 import { fetchEndpoint, ServiceError, type ServiceContext } from "../service.ts";
 import { klineBars } from "./abnormal.ts";
@@ -61,8 +64,30 @@ export const TIERS_SOURCE = "同花顺官方涨停池(按同花顺一级行业�
 const UNCLASSIFIED = "未分类";
 /** 当天的池盘中会变:缓存最多用 5 分钟;过去的日子收盘后就不变了 */
 const TODAY_MAX_AGE_MS = 5 * 60 * 1000;
+const TODAY_SWR_MAX_AGE_MS = 4 * 3600 * 1000;
 const PAST_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 const CLOSE_HM = "15:05";
+const VIEW_CACHE_SCHEMA = 1;
+const viewInFlight = new Map<string, Promise<ReviewTiersResult>>();
+const swrInFlight = new Set<string>();
+
+interface StoredTierCache {
+  schema: number;
+  saved_at: string;
+  result: ReviewTiersResult;
+}
+
+function viewCachePath(dataRoot: string, date: string): string {
+  return path.join(dataRoot, "snapshots", `view_review_tiers_${date}.json`);
+}
+
+function isSettledAfterClose(fetchedAt: string | null, date: string): boolean {
+  if (!fetchedAt) return false;
+  const t = Date.parse(fetchedAt);
+  if (!Number.isFinite(t)) return false;
+  const at = localClock(new Date(t), SCHEDULE_TZ);
+  return at.day > date || (at.day === date && at.hm >= CLOSE_HM);
+}
 
 /** 东财 fbt 是 HMMSS 的整数(92500 = 09:25:00);集合竞价到收盘以外、或分秒不合法的给 null */
 export function sealTime(v: unknown): string | null {
@@ -200,13 +225,97 @@ export async function reviewTiers(ctx: ServiceContext, query: Record<string, str
   }
   if (query.refresh !== undefined && query.refresh !== "1") throw new ServiceError("bad_query", "refresh 只能是 1");
   const clock = localClock(now, SCHEDULE_TZ);
+  const refresh = query.refresh === "1";
+  const live = date >= clock.day;
+  const cacheFile = ctx.dataRoot ? viewCachePath(ctx.dataRoot, date) : "";
+
+  const computeAndSave = async (useSignal: AbortSignal): Promise<ReviewTiersResult> => {
+    const res = await computeReviewTiers(ctx, date, refresh, live, clock, useSignal, now);
+    if (cacheFile && res.total !== null) {
+      try {
+        fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+        writeJson(cacheFile, { schema: VIEW_CACHE_SCHEMA, saved_at: now.toISOString(), result: res } satisfies StoredTierCache);
+      } catch {
+        /* 快照写入失败不影响当前结果返回 */
+      }
+    }
+    return res;
+  };
+
+  if (!refresh && cacheFile) {
+    const stored = readJsonIfExists<StoredTierCache>(cacheFile);
+    if (stored && stored.schema === VIEW_CACHE_SCHEMA && stored.result && stored.result.date === date) {
+      const savedMs = Date.parse(stored.saved_at);
+      const ageMs = now.getTime() - savedMs;
+      if (!live) {
+        // 历史交易日：只有确实是在该日收盘后(15:05+)定稿的结果才能免重算
+        if (isSettledAfterClose(stored.result.fetched_at, date) && Number.isFinite(ageMs) && ageMs >= 0 && ageMs < PAST_MAX_AGE_MS) {
+          return { ...stored.result, cached: true };
+        }
+      } else if (Number.isFinite(ageMs) && ageMs >= 0) {
+        if (ageMs < TODAY_MAX_AGE_MS) {
+          return { ...stored.result, cached: true };
+        }
+        // SWR 降级：4 小时内先秒返上一次可用池档位，同时后台静默刷新避免 38s 挂死
+        if (ageMs < TODAY_SWR_MAX_AGE_MS) {
+          const swrKey = `${path.resolve(ctx.dataRoot)}:${date}`;
+          if (!swrInFlight.has(swrKey)) {
+            swrInFlight.add(swrKey);
+            const ac = new AbortController();
+            void computeReviewTiers(ctx, date, true, live, clock, ac.signal, new Date())
+              .then((freshRes) => {
+                if (cacheFile && freshRes.total !== null) {
+                  fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+                  writeJson(cacheFile, { schema: VIEW_CACHE_SCHEMA, saved_at: new Date().toISOString(), result: freshRes } satisfies StoredTierCache);
+                }
+              })
+              .catch(() => {})
+              .finally(() => swrInFlight.delete(swrKey));
+          }
+          return { ...stored.result, cached: true };
+        }
+      }
+    }
+  }
+
+  const flightKey = `${path.resolve(ctx.dataRoot || ".")}:${date}:${refresh ? "fresh" : "cache"}`;
+  let pending = viewInFlight.get(flightKey);
+  if (!pending) {
+    const bgAc = new AbortController();
+    pending = computeAndSave(bgAc.signal).finally(() => viewInFlight.delete(flightKey));
+    viewInFlight.set(flightKey, pending);
+  }
+  if (!signal) return pending;
+  return await new Promise<ReviewTiersResult>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error("Aborted"));
+      return;
+    }
+    const onAbort = () => reject(signal.reason ?? new Error("Aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    pending!.then(
+      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+      (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+    );
+  });
+}
+
+async function computeReviewTiers(
+  ctx: ServiceContext,
+  date: string,
+  forceRefresh: boolean,
+  _live: boolean,
+  clock: { day: string; hm: string },
+  signal: AbortSignal,
+  now: Date,
+): Promise<ReviewTiersResult> {
   const gaps: string[] = [];
   const fetchedAt: string[] = [];
   let cached = false;
 
   /** 取一个端点;缓存是那天收盘前取的(池还没定)就重新取 */
   const get = async (endpoint: string, args: Record<string, unknown>, day: string, symbol?: string) => {
-    const fresh = query.refresh === "1" && day === date;
+    const fresh = forceRefresh && day === date;
     const live = day >= clock.day;
     const consistency = fresh ? { mode: "fresh" as const } : { mode: "prefer_cache" as const, max_age_ms: live ? TODAY_MAX_AGE_MS : PAST_MAX_AGE_MS };
     let r = await fetchEndpoint(ctx, { endpoint, symbol, args, consistency, signal });

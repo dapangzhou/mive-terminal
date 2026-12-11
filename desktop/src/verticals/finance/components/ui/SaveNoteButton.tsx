@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, BookmarkPlus, AlertCircle } from "lucide-react";
 import { addNote } from "@/lib/notes";
+import { isSignedInRole, useAuth } from "@/lib/auth";
 
 /**
  * 把一段 AI 结果存入「研究记录」（沉淀）—— 落**用户自有台账**，不是浏览器缓存。
@@ -14,11 +15,12 @@ export function SaveNoteButton({ kind, title, content }: { kind: string; title: 
    * 🔴 保存状态绑在「这一份」上（kind + 标题 + 正文）：同一位置的按钮换了赛道或换了内容，
    *    沿用上一份的「已存入」会让人以为这份也存了（审计第三轮 C5）。迟到的回包只改它自己那一份。
    */
+  const auth = useAuth();
   const id = `${kind}\u0000${title}\u0000${content}`;
   const [st, setSt] = useState<{ id: string; state: "idle" | "saving" | "saved" | "failed"; err: string }>({ id, state: "idle", err: "" });
   const state = st.id === id ? st.state : "idle";
   const err = st.id === id ? st.err : "";
-  if (!content.trim()) return null;
+  if (!auth.ready || !isSignedInRole(auth.role) || !content.trim()) return null;
   const save = async () => {
     const forId = id;
     setSt({ id: forId, state: "saving", err: "" });

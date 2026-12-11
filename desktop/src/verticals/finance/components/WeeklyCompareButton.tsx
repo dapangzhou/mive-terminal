@@ -4,6 +4,7 @@ import { CalendarRange, Loader2 } from "lucide-react";
 
 import { ApiError, backend } from "@/lib/backend";
 import { addNote } from "@/lib/notes";
+import { isSignedInRole, useAuth } from "@/lib/auth";
 import { WEEKLY_MAX, WEEK_DAYS, weeklyCompareMarkdown, weeklyGroups, type RunCompareResult } from "@/lib/runCompareView";
 import { statusText } from "./RunCompareCard";
 
@@ -15,6 +16,7 @@ type State = { kind: "idle" } | { kind: "busy"; text: string } | { kind: "saved"
  * 🔴 只存本机，不发到任何地方。存成功了才说「已存」（写失败要看得见）。
  */
 export function WeeklyCompareButton() {
+  const auth = useAuth();
   const [state, setState] = useState<State>({ kind: "idle" });
 
   async function make() {
@@ -42,6 +44,8 @@ export function WeeklyCompareButton() {
       setState({ kind: "error", text: `周报没生成：${errText(e)}` });
     }
   }
+
+  if (!auth.ready || !isSignedInRole(auth.role)) return null;
 
   return (
     <div className="flex flex-col items-end gap-1">

@@ -71,7 +71,7 @@ const endOf = (p: string): string => p.slice(-10);
 
 /** 读运行目录里的一个 JSON 文件:不是普通文件(目录、管道这类一读就卡住的)或读不出来都当没有;符号链接 safePath 已拒 */
 function runJson(ctx: ServiceContext, id: string, ...seg: string[]): unknown {
-  const p = safePath(ctx, "runs", id, ...seg);
+  const p = safePath({ dataRoot: ctx.userDataRoot ?? ctx.dataRoot }, "runs", id, ...seg);
   if (!fs.existsSync(p) || !fs.lstatSync(p).isFile()) return null;
   try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
 }

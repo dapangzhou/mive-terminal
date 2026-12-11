@@ -1,0 +1,1145 @@
+{
+  "version": "2026-10c",
+  "note": "tier: A=通讯社/公共广播/权威大报与专业机构；B=行业垂直媒体；C=聚合器（仅作发现与交叉印证，不作为唯一信源）",
+  "sections": [
+    {
+      "key": "world",
+      "title": "国际时政"
+    },
+    {
+      "key": "business",
+      "title": "财经与市场"
+    },
+    {
+      "key": "tech",
+      "title": "科技与 AI"
+    },
+    {
+      "key": "energy",
+      "title": "能源与出行"
+    },
+    {
+      "key": "society",
+      "title": "社会与民生"
+    },
+    {
+      "key": "science",
+      "title": "科学与健康"
+    },
+    {
+      "key": "culture",
+      "title": "体育与文化"
+    }
+  ],
+  "sources": [
+    {
+      "id": "bbc-world",
+      "name": "BBC News",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml"
+    },
+    {
+      "id": "bbc-business",
+      "name": "BBC News",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://feeds.bbci.co.uk/news/business/rss.xml"
+    },
+    {
+      "id": "bbc-tech",
+      "name": "BBC News",
+      "tier": "A",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://feeds.bbci.co.uk/news/technology/rss.xml"
+    },
+    {
+      "id": "bbc-science",
+      "name": "BBC News",
+      "tier": "A",
+      "lang": "en",
+      "section": "science",
+      "url": "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"
+    },
+    {
+      "id": "bbc-health",
+      "name": "BBC News",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://feeds.bbci.co.uk/news/health/rss.xml"
+    },
+    {
+      "id": "bbc-zh",
+      "name": "BBC 中文",
+      "tier": "A",
+      "lang": "zh",
+      "section": "world",
+      "url": "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml"
+    },
+    {
+      "id": "guardian-world",
+      "name": "The Guardian",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.theguardian.com/world/rss"
+    },
+    {
+      "id": "guardian-business",
+      "name": "The Guardian",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://www.theguardian.com/business/rss"
+    },
+    {
+      "id": "guardian-tech",
+      "name": "The Guardian",
+      "tier": "A",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://www.theguardian.com/technology/rss"
+    },
+    {
+      "id": "guardian-science",
+      "name": "The Guardian",
+      "tier": "A",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.theguardian.com/science/rss"
+    },
+    {
+      "id": "npr-world",
+      "name": "NPR",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://feeds.npr.org/1004/rss.xml"
+    },
+    {
+      "id": "npr-business",
+      "name": "NPR",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://feeds.npr.org/1006/rss.xml"
+    },
+    {
+      "id": "npr-tech",
+      "name": "NPR",
+      "tier": "A",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://feeds.npr.org/1019/rss.xml"
+    },
+    {
+      "id": "dw-world",
+      "name": "DW 德国之声",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://rss.dw.com/rdf/rss-en-world"
+    },
+    {
+      "id": "dw-business",
+      "name": "DW 德国之声",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://rss.dw.com/rdf/rss-en-bus"
+    },
+    {
+      "id": "france24",
+      "name": "France 24",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.france24.com/en/rss"
+    },
+    {
+      "id": "france24-asia",
+      "name": "France 24",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.france24.com/en/asia-pacific/rss"
+    },
+    {
+      "id": "aljazeera",
+      "name": "Al Jazeera",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml"
+    },
+    {
+      "id": "lemonde",
+      "name": "Le Monde",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.lemonde.fr/international/rss_full.xml"
+    },
+    {
+      "id": "spiegel",
+      "name": "Der Spiegel",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.spiegel.de/international/index.rss"
+    },
+    {
+      "id": "nytimes-world",
+      "name": "The New York Times",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"
+    },
+    {
+      "id": "nytimes-asia",
+      "name": "The New York Times",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://rss.nytimes.com/services/xml/rss/nyt/AsiaPacific.xml"
+    },
+    {
+      "id": "nytimes-business",
+      "name": "The New York Times",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml"
+    },
+    {
+      "id": "nytimes-tech",
+      "name": "The New York Times",
+      "tier": "A",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml"
+    },
+    {
+      "id": "nytimes-cn",
+      "name": "纽约时报中文网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "world",
+      "url": "https://cn.nytimes.com/rss/"
+    },
+    {
+      "id": "ft-world",
+      "name": "Financial Times",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://www.ft.com/world?format=rss"
+    },
+    {
+      "id": "ft-companies",
+      "name": "Financial Times",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://www.ft.com/companies?format=rss"
+    },
+    {
+      "id": "wsj-world",
+      "name": "The Wall Street Journal",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://feeds.a.dj.com/rss/RSSWorldNews.xml"
+    },
+    {
+      "id": "economist-finance",
+      "name": "The Economist",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://www.economist.com/finance-and-economics/rss.xml"
+    },
+    {
+      "id": "economist-asia",
+      "name": "The Economist",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://www.economist.com/asia/rss.xml"
+    },
+    {
+      "id": "bloomberg-markets",
+      "name": "Bloomberg",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://feeds.bloomberg.com/markets/news.rss"
+    },
+    {
+      "id": "cnbc",
+      "name": "CNBC",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://www.cnbc.com/id/100003114/device/rss/rss.html"
+    },
+    {
+      "id": "nikkei",
+      "name": "Nikkei Asia",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://asia.nikkei.com/rss/feed/nar"
+    },
+    {
+      "id": "scmp",
+      "name": "South China Morning Post",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.scmp.com/rss/91/feed"
+    },
+    {
+      "id": "straitstimes",
+      "name": "The Straits Times",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.straitstimes.com/news/world/rss.xml"
+    },
+    {
+      "id": "japantimes",
+      "name": "The Japan Times",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.japantimes.co.jp/feed/"
+    },
+    {
+      "id": "timesofindia",
+      "name": "The Times of India",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://timesofindia.indiatimes.com/rssfeeds/296589292.cms"
+    },
+    {
+      "id": "chinanews-world",
+      "name": "中国新闻网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "world",
+      "url": "https://www.chinanews.com.cn/rss/world.xml"
+    },
+    {
+      "id": "chinanews-finance",
+      "name": "中国新闻网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://www.chinanews.com.cn/rss/finance.xml"
+    },
+    {
+      "id": "chinanews-scroll",
+      "name": "中国新闻网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "society",
+      "url": "https://www.chinanews.com.cn/rss/scroll-news.xml"
+    },
+    {
+      "id": "rfi-cn",
+      "name": "RFI 法广",
+      "tier": "A",
+      "lang": "zh",
+      "section": "world",
+      "url": "https://www.rfi.fr/cn/rss"
+    },
+    {
+      "id": "un-news",
+      "name": "UN News",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml"
+    },
+    {
+      "id": "guardian-society",
+      "name": "The Guardian",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.theguardian.com/society/rss"
+    },
+    {
+      "id": "guardian-education",
+      "name": "The Guardian",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.theguardian.com/education/rss"
+    },
+    {
+      "id": "chinanews-society",
+      "name": "中国新闻网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "society",
+      "url": "https://www.chinanews.com.cn/rss/society.xml"
+    },
+    {
+      "id": "chinanews-china",
+      "name": "中国新闻网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "society",
+      "url": "https://www.chinanews.com.cn/rss/china.xml"
+    },
+    {
+      "id": "euronews",
+      "name": "Euronews",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.euronews.com/rss?level=theme&name=news"
+    },
+    {
+      "id": "cbc-world",
+      "name": "CBC News",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.cbc.ca/webfeed/rss/rss-world"
+    },
+    {
+      "id": "abc-au",
+      "name": "ABC News (Australia)",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.abc.net.au/news/feed/51120/rss.xml"
+    },
+    {
+      "id": "cna-asia",
+      "name": "CNA",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml"
+    },
+    {
+      "id": "globe-world",
+      "name": "The Globe and Mail",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.theglobeandmail.com/arc/outboundfeeds/rss/category/world/"
+    },
+    {
+      "id": "bangkokpost",
+      "name": "Bangkok Post",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.bangkokpost.com/rss/data/topstories.xml"
+    },
+    {
+      "id": "france24-europe",
+      "name": "France 24",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.france24.com/en/europe/rss"
+    },
+    {
+      "id": "france24-me",
+      "name": "France 24",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.france24.com/en/middle-east/rss"
+    },
+    {
+      "id": "france24-africa",
+      "name": "France 24",
+      "tier": "A",
+      "lang": "en",
+      "section": "world",
+      "url": "https://www.france24.com/en/africa/rss"
+    },
+    {
+      "id": "who",
+      "name": "WHO",
+      "tier": "A",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.who.int/rss-feeds/news-english.xml"
+    },
+    {
+      "id": "nature",
+      "name": "Nature",
+      "tier": "A",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.nature.com/nature.rss"
+    },
+    {
+      "id": "science-news",
+      "name": "Science",
+      "tier": "A",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.science.org/rss/news_current.xml"
+    },
+    {
+      "id": "techcrunch",
+      "name": "TechCrunch",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://techcrunch.com/feed/"
+    },
+    {
+      "id": "ars",
+      "name": "Ars Technica",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://arstechnica.com/feed/"
+    },
+    {
+      "id": "verge",
+      "name": "The Verge",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://www.theverge.com/rss/index.xml"
+    },
+    {
+      "id": "wired",
+      "name": "WIRED",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://www.wired.com/feed/rss"
+    },
+    {
+      "id": "mittr",
+      "name": "MIT Technology Review",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://www.technologyreview.com/feed/"
+    },
+    {
+      "id": "restofworld",
+      "name": "Rest of World",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://restofworld.org/feed/latest/"
+    },
+    {
+      "id": "stat",
+      "name": "STAT News",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.statnews.com/feed/"
+    },
+    {
+      "id": "phys",
+      "name": "Phys.org",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://phys.org/rss-feed/"
+    },
+    {
+      "id": "sciencedaily",
+      "name": "ScienceDaily",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.sciencedaily.com/rss/top/science.xml"
+    },
+    {
+      "id": "sciencedaily-health",
+      "name": "ScienceDaily",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.sciencedaily.com/rss/health_medicine.xml"
+    },
+    {
+      "id": "guardian-health",
+      "name": "The Guardian",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.theguardian.com/health/rss"
+    },
+    {
+      "id": "npr-health",
+      "name": "NPR",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://feeds.npr.org/1128/rss.xml"
+    },
+    {
+      "id": "kff",
+      "name": "KFF Health News",
+      "tier": "B",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.kff.org/feed/"
+    },
+    {
+      "id": "36kr",
+      "name": "36氪",
+      "tier": "B",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://www.36kr.com/feed"
+    },
+    {
+      "id": "qbitai",
+      "name": "量子位",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://www.qbitai.com/feed"
+    },
+    {
+      "id": "ithome",
+      "name": "IT之家",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://www.ithome.com/rss/"
+    },
+    {
+      "id": "sspai",
+      "name": "少数派",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://sspai.com/feed"
+    },
+    {
+      "id": "gnews-world-zh",
+      "name": "Google 新闻",
+      "tier": "C",
+      "lang": "zh",
+      "section": "world",
+      "aggregator": true,
+      "url": "https://news.google.com/rss/headlines/section/topic/WORLD?hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+    },
+    {
+      "id": "gnews-business-zh",
+      "name": "Google 新闻",
+      "tier": "C",
+      "lang": "zh",
+      "section": "business",
+      "aggregator": true,
+      "url": "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+    },
+    {
+      "id": "gnews-tech-zh",
+      "name": "Google 新闻",
+      "tier": "C",
+      "lang": "zh",
+      "section": "tech",
+      "aggregator": true,
+      "url": "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+    },
+    {
+      "id": "gnews-world-en",
+      "name": "Google News",
+      "tier": "C",
+      "lang": "en",
+      "section": "world",
+      "aggregator": true,
+      "url": "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en"
+    },
+    {
+      "id": "gnews-business-en",
+      "name": "Google News",
+      "tier": "C",
+      "lang": "en",
+      "section": "business",
+      "aggregator": true,
+      "url": "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en"
+    },
+    {
+      "id": "nature-climate",
+      "name": "Nature",
+      "tier": "A",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.nature.com/subjects/climate-change.rss"
+    },
+    {
+      "id": "quanta",
+      "name": "Quanta Magazine",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.quantamagazine.org/feed/"
+    },
+    {
+      "id": "medicalxpress",
+      "name": "Medical Xpress",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.medicalxpress.com/rss-feed/"
+    },
+    {
+      "id": "livescience",
+      "name": "Live Science",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.livescience.com/feeds/all"
+    },
+    {
+      "id": "spacecom",
+      "name": "Space.com",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://www.space.com/feeds/all"
+    },
+    {
+      "id": "ftchinese",
+      "name": "FT中文网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://www.ftchinese.com/rss/feed"
+    },
+    {
+      "id": "ftchinese-news",
+      "name": "FT中文网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://www.ftchinese.com/rss/news"
+    },
+    {
+      "id": "guardian-life",
+      "name": "The Guardian",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.theguardian.com/lifeandstyle/rss"
+    },
+    {
+      "id": "cbc-canada",
+      "name": "CBC News",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.cbc.ca/webfeed/rss/rss-canada"
+    },
+    {
+      "id": "france24-france",
+      "name": "France 24",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.france24.com/en/france/rss"
+    },
+    {
+      "id": "abc-au-top",
+      "name": "ABC News (Australia)",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.abc.net.au/news/feed/45910/rss.xml"
+    },
+    {
+      "id": "geekpark",
+      "name": "极客公园",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://www.geekpark.net/rss"
+    },
+    {
+      "id": "leiphone",
+      "name": "雷峰网",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://www.leiphone.com/feed"
+    },
+    {
+      "id": "tmtpost",
+      "name": "钛媒体",
+      "tier": "B",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://www.tmtpost.com/rss.xml"
+    },
+    {
+      "id": "ifanr",
+      "name": "爱范儿",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://www.ifanr.com/feed"
+    },
+    {
+      "id": "solidot",
+      "name": "Solidot",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://www.solidot.org/index.rss"
+    },
+    {
+      "id": "oschina",
+      "name": "开源中国",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://www.oschina.net/news/rss"
+    },
+    {
+      "id": "chinanews-edu",
+      "name": "中国新闻网",
+      "tier": "A",
+      "lang": "zh",
+      "section": "society",
+      "url": "https://www.chinanews.com.cn/rss/edu.xml"
+    },
+    {
+      "id": "qz-mind",
+      "name": "机器之心",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://wechat2rss.xlab.app/feed/51e92aad2728acdd1fda7314be32b16639353001.xml"
+    },
+    {
+      "id": "zhidx",
+      "name": "智东西",
+      "tier": "B",
+      "lang": "zh",
+      "section": "tech",
+      "url": "https://zhidx.com/rss"
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://huggingface.co/blog/feed.xml"
+    },
+    {
+      "id": "openai-news",
+      "name": "OpenAI",
+      "tier": "A",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://openai.com/news/rss.xml"
+    },
+    {
+      "id": "semi-eng",
+      "name": "Semiconductor Engineering",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://semiengineering.com/feed/"
+    },
+    {
+      "id": "eetimes",
+      "name": "EE Times",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://www.eetimes.com/feed/"
+    },
+    {
+      "id": "bleeping",
+      "name": "BleepingComputer",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://www.bleepingcomputer.com/feed/"
+    },
+    {
+      "id": "thn",
+      "name": "The Hacker News",
+      "tier": "B",
+      "lang": "en",
+      "section": "tech",
+      "url": "https://feeds.feedburner.com/TheHackersNews"
+    },
+    {
+      "id": "wsj-markets",
+      "name": "WSJ Markets",
+      "tier": "A",
+      "lang": "en",
+      "section": "business",
+      "url": "https://feeds.a.dj.com/rss/RSSMarketsMain.xml"
+    },
+    {
+      "id": "marketwatch",
+      "name": "MarketWatch",
+      "tier": "B",
+      "lang": "en",
+      "section": "business",
+      "url": "https://feeds.marketwatch.com/marketwatch/topstories/"
+    },
+    {
+      "id": "oilprice",
+      "name": "OilPrice",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://oilprice.com/rss/main"
+    },
+    {
+      "id": "cnevpost",
+      "name": "CnEVPost",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://cnevpost.com/feed/"
+    },
+    {
+      "id": "eeo",
+      "name": "经济观察网",
+      "tier": "B",
+      "lang": "zh",
+      "section": "business",
+      "url": "http://www.eeo.com.cn/rss.xml"
+    },
+    {
+      "id": "astock-cls",
+      "name": "财联社电报",
+      "tier": "B",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://www.cls.cn/telegraph",
+      "link": "https://www.cls.cn/telegraph",
+      "type": "astock",
+      "api": "https://yyyyyyyy.cloud/astock/api/call",
+      "func": "cls_telegraph",
+      "params": {
+        "page_size": 50
+      },
+      "max_items": 20
+    },
+    {
+      "id": "astock-em-global",
+      "name": "东方财富全球资讯",
+      "tier": "C",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://finance.eastmoney.com/",
+      "link": "https://finance.eastmoney.com/",
+      "type": "astock",
+      "api": "https://yyyyyyyy.cloud/astock/api/call",
+      "func": "eastmoney_global_news",
+      "params": {
+        "page_size": 100
+      },
+      "max_items": 20
+    },
+    {
+      "id": "astock-wscn",
+      "name": "华尔街见闻 7×24",
+      "tier": "B",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://wallstreetcn.com/livenews",
+      "link": "https://wallstreetcn.com/livenews",
+      "type": "astock",
+      "api": "https://yyyyyyyy.cloud/astock/api/call",
+      "func": "wallstreetcn_lives",
+      "params": {
+        "limit": 50
+      },
+      "max_items": 20
+    },
+    {
+      "id": "spacenews",
+      "name": "SpaceNews",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://spacenews.com/feed/"
+    },
+    {
+      "id": "endpoints",
+      "name": "Endpoints News",
+      "tier": "B",
+      "lang": "en",
+      "section": "science",
+      "url": "https://endpts.com/feed/"
+    },
+    {
+      "id": "stat-news",
+      "name": "STAT News",
+      "tier": "A",
+      "lang": "en",
+      "section": "society",
+      "url": "https://www.statnews.com/feed/"
+    },
+    {
+      "id": "energy-cleantechnica",
+      "name": "CleanTechnica",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://cleantechnica.com/feed/"
+    },
+    {
+      "id": "energy-utilitydive",
+      "name": "Utility Dive",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://www.utilitydive.com/feeds/news/"
+    },
+    {
+      "id": "energy-pv",
+      "name": "pv magazine",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://www.pv-magazine.com/feed/"
+    },
+    {
+      "id": "energy-storage",
+      "name": "Energy Storage News",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://www.energy-storage.news/feed/"
+    },
+    {
+      "id": "auto-electrek",
+      "name": "Electrek",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://electrek.co/feed/"
+    },
+    {
+      "id": "auto-insideevs",
+      "name": "InsideEVs",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://insideevs.com/rss/articles/all/"
+    },
+    {
+      "id": "auto-verge",
+      "name": "The Verge Transport",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://www.theverge.com/rss/transportation/index.xml"
+    },
+    {
+      "id": "auto-tc",
+      "name": "TechCrunch Transport",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://techcrunch.com/category/transportation/feed/"
+    },
+    {
+      "id": "culture-bbcsport",
+      "name": "BBC Sport",
+      "tier": "A",
+      "lang": "en",
+      "section": "culture",
+      "url": "https://feeds.bbci.co.uk/sport/rss.xml"
+    },
+    {
+      "id": "culture-bbc-ent",
+      "name": "BBC Entertainment",
+      "tier": "A",
+      "lang": "en",
+      "section": "culture",
+      "url": "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml"
+    },
+    {
+      "id": "culture-guardian",
+      "name": "The Guardian Culture",
+      "tier": "A",
+      "lang": "en",
+      "section": "culture",
+      "url": "https://www.theguardian.com/culture/rss"
+    },
+    {
+      "id": "culture-guardian-sport",
+      "name": "The Guardian Sport",
+      "tier": "A",
+      "lang": "en",
+      "section": "culture",
+      "url": "https://www.theguardian.com/uk/sport/rss"
+    },
+    {
+      "id": "culture-variety",
+      "name": "Variety",
+      "tier": "B",
+      "lang": "en",
+      "section": "culture",
+      "url": "https://variety.com/feed/"
+    },
+    {
+      "id": "nikkei-cn",
+      "name": "日经中文网",
+      "tier": "B",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://cn.nikkei.com/rss.html"
+    },
+    {
+      "id": "yonhap-cn",
+      "name": "韩联社中文",
+      "tier": "B",
+      "lang": "zh",
+      "section": "business",
+      "url": "https://cn.yna.co.kr/RSS/news.xml"
+    },
+    {
+      "id": "energy-canary",
+      "name": "Canary Media",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://www.canarymedia.com/articles.rss"
+    },
+    {
+      "id": "energy-pvtech",
+      "name": "PV Tech",
+      "tier": "B",
+      "lang": "en",
+      "section": "energy",
+      "url": "https://www.pv-tech.org/feed/"
+    },
+    {
+      "id": "energy-chinanews-auto",
+      "name": "中新网汽车",
+      "tier": "A",
+      "lang": "zh",
+      "section": "energy",
+      "url": "https://www.chinanews.com.cn/rss/auto.xml"
+    }
+  ]
+}

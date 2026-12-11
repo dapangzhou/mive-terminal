@@ -254,7 +254,11 @@ test("服务层:用户对话的三条路都开闸门,提示词里先说明会核
   const service = src("service.ts");
   assert.match(service, /numberGate: true,/, "普通对话和 Agent 共用的 chatOptions 要开闸门");
   assert.match(service, /gateNumbers\(redLine\.reply, \[contextText \?\? "", message\]\)/, "模型直连那条路自己核对");
-  for (const f of ["light_chat.ts", "assistant_turn.ts"]) assert.match(src(f), /\$\{NUMBER_GATE_RULE\}/, f);
-  assert.match(service, /NUMBER_GATE_RULE,\n/);
-  assert.match(src("light_chat.ts"), /"numberGate">/, "普通对话要把开关透传给 chatSend");
+  // 2026-11-14:提示词注入改走 numberGateRuleText() —— 默认返回 NUMBER_GATE_RULE(闸门常开),
+  // 只有部署者显式 VRA_AI_NUMBER_GATE=off 才为空(私人部署开关,与 VRA_AI_REDLINE 同一组)。
+  // 棘轮跟着改:三条路都必须经这个单点注入,不许绕回各自硬编码或干脆不注入。
+  for (const f of ["light_chat.ts", "assistant_turn.ts"]) assert.match(src(f), /\$\{numberGateRuleText\(\)\}/, f);
+  assert.match(service, /numberGateRuleText\(\),\n/);
+  assert.match(src("number_gate.ts"), /export const numberGateRuleText = \(\): string => numberGateDisabled\(\) \? "" : NUMBER_GATE_RULE;/, "开关关闭才置空,默认仍是完整规则");
+  assert.match(src("light_chat.ts"), /"numberGate"\s*[|>]/, "普通对话要把开关透传给 chatSend");
 });

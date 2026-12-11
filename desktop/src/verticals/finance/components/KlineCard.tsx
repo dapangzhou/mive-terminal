@@ -58,7 +58,7 @@ export function KlineCard({ symbol, title, action }: { symbol: string; title?: s
     <GlassCard className="mb-4">
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <CandlestickChart className="h-4 w-4 text-primary" />
-        <h3 className="font-semibold">走势</h3>
+        <h2 className="font-semibold">走势</h2>
         {title && <span className="text-sm font-medium">{title}</span>}
         <span className="font-mono text-sm">{view?.symbol || symbol}</span>
         {view && <span className="text-xs text-muted-foreground">{view.marketLabel} · {view.adjustLabel}</span>}

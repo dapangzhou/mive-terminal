@@ -19,9 +19,9 @@ import crypto from "node:crypto";
 import path from "node:path";
 
 import { createToolExecutor, openAssistantBridge, MAX_TOOL_CALLS_PER_TURN, type AssistantTool, type ToolExecutor, type ToolReceipt } from "./assistant_bridge.ts";
-import { gatePatterns } from "./config.ts";
+import { aiRedlineDisabled, aiThinkingDisabled, gatePatterns } from "./config.ts";
 import { maskKnownSecret } from "./agent_runner.ts";
-import { DirectTransportError, chatCompletion, publicApiFailure, type ChatMessage, type ChatReply, type ChatRequest, type ChatToolCall } from "./engines/direct_transport.ts";
+import { DirectTransportError, chatCompletion, chatCompletionStream, publicApiFailure, type ChatMessage, type ChatReply, type ChatRequest, type ChatStreamDelta, type ChatToolCall } from "./engines/direct_transport.ts";
 import { complianceGate } from "./gate.ts";
 import { currentPlugin } from "./plugin.ts";
 import { LocalAgentError, runLocalAgent, type LocalAgentId, type RunLocalAgentOptions } from "./local_agent_runtime.ts";
@@ -46,11 +46,25 @@ export interface ChatTurnResult {
   /** 触发红线被移除的行数;0 = 原样返回 */
   redacted: number;
   duration_ms: number;
+  /** 本轮实际使用的模型（API 来源）或本机 Agent 名（订阅来源），便于验收核对；真实 chatSend 始终填充 */
+  model?: string;
   /** 传了产品工具时才有:本轮每次工具调用的回执(只有名字、成败与耗时) */
   tool_activity?: ToolReceipt[];
   /** 开了数字闸门且有数字被略去时才有:略去了几处(回答末尾已附说明) */
   numbers_masked?: number;
+  /** 启用截断保留时:本轮是否触及输出长度上限 */
+  truncated?: boolean;
 }
+
+/**
+ * 流式一轮里给调用方(API 层 → SSE → 浏览器)的增量事件。
+ * `delta` 是正文增量;`thinking` 是思考型模型的推理增量;`tool` 是工具循环的进度。
+ * 🔴 红线关闭时按增量实时透传；红线开启时经按段合规门控安全下发(见 createGatedLineEmitter)。
+ */
+export type ChatStreamEvent =
+  | { type: "delta"; text: string }
+  | { type: "thinking"; text: string }
+  | { type: "tool"; name: string; state: "start" | "done"; target?: string; ok?: boolean; duration_ms?: number };
 
 interface Session {
   turns: { role: "user" | "assistant"; text: string }[];
@@ -60,11 +74,13 @@ interface Session {
 
 type ApiComplete = (request: ChatRequest) => Promise<ChatReply>;
 /** 一轮的原始产出。`toolTexts` 只在进程内给数字闸门用,不进返回值 */
-type TurnRaw = { raw: string; toolActivity?: ToolReceipt[]; toolTexts?: string[] };
+type TurnRaw = { raw: string; toolActivity?: ToolReceipt[]; toolTexts?: string[]; truncated?: boolean };
 
 export interface ChatSendOptions {
   repoRoot: string;
   dataRoot?: string;
+  /** 多租户会话隔离根（注册用户隔离目录；缺省回退 dataRoot） */
+  sessionRoot?: string;
   /** 调用方顺带传的解释器路径;对话本身用不到 */
   python?: string;
   maxMessage?: number;
@@ -90,10 +106,31 @@ export interface ChatSendOptions {
   numberGate?: boolean;
   /** HTTP 客户端断开或页面主动停止时，中止仍在运行的这一轮。 */
   signal?: AbortSignal;
+  /**
+   * 流式增量回调(2026-11-14)。只有红线关闭的部署才会真正收到 `delta`(见 chatSend);
+   * 红线开启时静默忽略 —— 调用方仍可拿最终 ChatTurnResult,行为与旧版一致。
+   */
+  onStream?: (ev: ChatStreamEvent) => void;
+  /**
+   * 思考开关的请求级显式选择(2026-11-14):true=强制开,false=强制关,undefined=按部署默认。
+   * 优先级:显式选择 > 部署默认(VRA_AI_THINKING,且默认只作用于无工具问答) > 开。
+   * 用户显式关思考时 Agent 也尊重(知情选择);部署默认关思考时 Agent 仍保持(来源甄别需要推理)。
+   */
+  thinking?: boolean;
   /** 测试注入用；HTTP 请求体到不了 opts。 */
   localAgentRunner?: (agent: LocalAgentId, opts: RunLocalAgentOptions) => Promise<string>;
   /** 测试注入用；生产走 direct_transport.chatCompletion。 */
   apiComplete?: ApiComplete;
+  /** 测试注入用；生产走 direct_transport.chatCompletionStream。 */
+  apiStreamComplete?: (request: ChatRequest, onEvent?: (ev: ChatStreamDelta) => void) => Promise<ChatReply>;
+  /** 进程重启或会话过期时,由调用方传入最近已完成轮次用于重建上下文 */
+  clientHistory?: { role: "user" | "assistant"; text: string }[];
+  /** 若模型触及最大输出长度但已有部分正文,保留正文并标 truncated */
+  allowTruncated?: boolean;
+  /** 服务端默认 API 模型的合法白名单覆盖(不覆盖请求级显式 llm) */
+  modelOverride?: string;
+  /** 内部流式同步工具原文快照，供流式阶段数字闸门对照出处 */
+  _liveToolTexts?: string[];
 }
 
 /** 内部一次性任务(翻译 / 探针)可带的测试注入 */
@@ -106,11 +143,13 @@ const SESSION_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
  *    `opts` 由服务层从 ctx 构造,**用户请求体到不了这里**,所以提高它不等于放开用户输入。
  */
 const MAX_MESSAGE = 4_000;
-const MAX_TURNS = 200;
+/** 单条消息(含页面上下文)的硬上限。2026-11-14 二轮从 128k 提到 256k:长报告对比 / 整屏复盘不再被截在门外。 */
+export const MAX_MESSAGE_CAP = 256_000;
+const MAX_TURNS = 400;
 /** 空闲多久回收会话(下次提问重开) */
 const SESSION_IDLE_MS = 2 * 60 * 60 * 1000;
-const TURN_TIMEOUT_MS = 180_000;
-const HISTORY_TURNS = 24;
+const TURN_TIMEOUT_MS = 300_000;
+const HISTORY_TURNS = 40;
 const HISTORY_CHARS = 32_000;
 const MAX_SESSIONS = 64;
 /** 模型 API 的工具循环:每轮最多几次往返;到顶后禁用工具要最终回答 */
@@ -124,8 +163,8 @@ const MAX_API_TOOL_ROUNDS = 24;
  *    把长尾从"可能两三分钟"压到一分半以内。
  * 取值:与硬超时按比例绑(60%),调用方给了更短的期限时不出现"预算比总期限还长"的护栏失效。
  */
-const TOOL_LOOP_BUDGET_RATIO = 0.6;
-const TOOL_LOOP_BUDGET_MAX_MS = 60_000;
+const TOOL_LOOP_BUDGET_RATIO = 0.8;
+const TOOL_LOOP_BUDGET_MAX_MS = 180_000;
 /**
  * 模型返回 `finish_reason: "length"` = 输出到上限被截断了。
  * 🔴 以前照常当成功回答显示、还记进对话历史当正式发言(Codex 审计第三轮 A5)。普通问答和直连一次性问答共用这句。
@@ -138,7 +177,7 @@ const API_TOOL_CONTEXT_CHARS = 200_000;
 function rememberTurn(s: Session, role: "user" | "assistant", text: string): void {
   // 历史只用于下一轮上下文，不是报告归档。单条也先截断，避免一个 4 MB CLI 输出
   // 在两小时空闲期内一直占着内存；用户问题保留尾部（问题在 context 后），回答保留开头。
-  const bounded = role === "user" ? text.slice(-16_000) : text.slice(0, 16_000);
+  const bounded = role === "user" ? text.slice(-32_000) : text.slice(0, 32_000);
   s.turns.push({ role, text: bounded });
   while (s.turns.length > HISTORY_TURNS) s.turns.splice(0, 2);
   let chars = s.turns.reduce((n, x) => n + x.text.length, 0);
@@ -234,9 +273,13 @@ function preamble(): string {
     //    想过在 gate 里加"否定则豁免",**放弃了**:窗口式否定检测会被双重否定绕过
     //    (「不要错过某某机会」这类句子里,动作词前四字含"不",会被误豁免,而它恰恰是建议)。
     //    合规判定只能偏严不能偏松 ⇒ 治因不治症:这里不给它可复述的词表。
-    "4. 产出红线照旧:只呈现数据、框架、情景概率与到期要判的点,**不做任何动作层面的建议**。",
-    "   讲这条规则本身时,用一句话概括就行,不要逐条复述被禁的说法。",
-    `   (机器会复核:命中动作词的行整行移除 —— 共 ${gatePatterns().length} 条规则。)`,
+    ...(aiRedlineDisabled()
+      ? ["4. 本私人部署已关闭 AI 产出红线:可以按用户要求给出明确的行动结论、配置比例、目标价位与风险控制位;仍须说明数据依据、关键假设与风险。"]
+      : [
+          "4. 产出红线照旧:只呈现数据、框架、情景概率与到期要判的点,**不做任何动作层面的建议**。",
+          "   讲这条规则本身时,用一句话概括就行,不要逐条复述被禁的说法。",
+          `   (机器会复核:命中动作词的行整行移除 —— 共 ${gatePatterns().length} 条规则。)`,
+        ]),
     `5. 这个垂类的阶段是:${p.stages.join(" → ")};用户问"研究流程"时按这个说。`,
     "",
     "回答用中文,简洁,别铺排。",
@@ -291,24 +334,53 @@ async function localAgentTurn(
   }
 }
 
-/** 模型 API 工具循环里的一次调用 → 喂回模型的文本 */
-async function apiToolResult(executor: ToolExecutor, call: ChatToolCall, budgetLeft: number): Promise<string> {
+/** 从工具调用参数中提取简短、安全的对象标识用于流式进度展示 */
+function toolCallTarget(rawArgs?: string): string | undefined {
+  if (!rawArgs) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(rawArgs); } catch { return undefined; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const obj = parsed as Record<string, unknown>;
+  for (const key of ["symbol", "query", "endpoint", "run_id", "name"]) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim()) {
+      const clean = val.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 48);
+      if (clean && complianceGate(clean).ok) return clean;
+    }
+  }
+  if (typeof obj.url === "string" && obj.url.trim()) {
+    try {
+      const host = new URL(obj.url).hostname;
+      if (host) return host.slice(0, 48);
+    } catch { /* ignore invalid url */ }
+  }
+  return undefined;
+}
+
+/** 模型 API 工具循环里的一次调用 → 喂回模型的文本与回执 */
+async function apiToolResult(executor: ToolExecutor, call: ChatToolCall, budgetLeft: number): Promise<{ content: string; receipt?: ToolReceipt }> {
   const name = call.function?.name ?? "";
   let args: unknown;
   try {
     args = JSON.parse(call.function?.arguments || "{}");
   } catch {
     // 不静默换成 {}:告诉它参数没解析成功,让它改了再调
-    executor.malformed(name);
-    return "工具调用失败：arguments 不是合法 JSON，请重新给出这次调用的参数。";
+    const m = executor.malformed(name);
+    return {
+      content: "工具调用失败：arguments 不是合法 JSON，请重新给出这次调用的参数。",
+      ...(m.kind === "result" && m.receipt ? { receipt: m.receipt } : {}),
+    };
   }
   const outcome = await executor.call(name, args, { maxResultChars: Math.max(0, budgetLeft) });
   if (outcome.kind === "finished") throw new Error("turn_finished");
   if (outcome.kind === "budget") {
-    return `本轮工具调用次数已用完（${MAX_TOOL_CALLS_PER_TURN} 次）。请不要再调用工具，直接用已有结果作答，并说明哪些没有查到。`;
+    return { content: `本轮工具调用次数已用完（${MAX_TOOL_CALLS_PER_TURN} 次）。请不要再调用工具，直接用已有结果作答，并说明哪些没有查到。` };
   }
-  if (outcome.kind === "busy") return "工具正忙，请逐个调用。";
-  return outcome.isError ? `工具返回失败：${outcome.text}` : outcome.text;
+  if (outcome.kind === "busy") return { content: "工具正忙，请逐个调用。" };
+  return {
+    content: outcome.isError ? `工具返回失败：${outcome.text}` : outcome.text,
+    ...(outcome.receipt ? { receipt: outcome.receipt } : {}),
+  };
 }
 
 /**
@@ -322,11 +394,13 @@ async function apiTurn(
   systemPrompt: string, history: Session["turns"], userContent: string, timeoutMs: number,
 ): Promise<TurnRaw> {
   const complete = opts.apiComplete ?? chatCompletion;
+  const completeStream = opts.apiStreamComplete ?? chatCompletionStream;
+  const stream = opts.onStream;
   const deadline = Date.now() + timeoutMs;
   const { controller, release } = turnController(opts.signal);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const tools = opts.tools?.length ? opts.tools : undefined;
-  const executor = tools ? createToolExecutor(tools, controller.signal, { maxResultChars: API_TOOL_RESULT_CHARS }) : null;
+  const executor = tools ? createToolExecutor(tools, controller.signal, { maxResultChars: API_TOOL_RESULT_CHARS, maxConcurrency: 3 }) : null;
   const shaped = withOutputSchema(userContent, opts.outputSchema, api.structuredOutput);
   const responseFormat = shaped.outputSchema
     ? { type: "json_schema", json_schema: { name: "chat_output", strict: false, schema: shaped.outputSchema } }
@@ -336,19 +410,42 @@ async function apiTurn(
     ...history.map((t) => ({ role: t.role, content: t.text })),
     { role: "user", content: shaped.prompt },
   ];
-  const request = (extra: Pick<ChatRequest, "tools" | "responseFormat">) => complete({
-    baseURL: api.baseURL, apiKey: api.apiKey, model: api.model, messages,
-    ...(api.extraHeaders ? { extraHeaders: api.extraHeaders } : {}),
-    timeoutMs: Math.max(1, deadline - Date.now()), signal: controller.signal, ...extra,
-  }).then((reply) => {
-    if (reply.finishReason === "length") throw new ChatError("reply_truncated", REPLY_TRUNCATED);
+  const checkTruncated = (reply: ChatReply, isToolStep = false): ChatReply => {
+    if (reply.finishReason === "length") {
+      if (opts.allowTruncated && !isToolStep && Boolean(reply.message.content?.trim()) && !(reply.message.tool_calls?.length)) {
+        return reply;
+      }
+      throw new ChatError("reply_truncated", REPLY_TRUNCATED);
+    }
     return reply;
-  });
+  };
+  const request = (extra: Pick<ChatRequest, "tools" | "responseFormat">, isToolStep = false) => {
+    const base = {
+      baseURL: api.baseURL, apiKey: api.apiKey, model: api.model, messages,
+      ...(api.extraHeaders ? { extraHeaders: api.extraHeaders } : {}),
+      // 思考开关:请求显式选择优先;未选择时部署默认只关**不带工具**的问答(direct/light)。
+      // 🔴 部署默认关思考时带工具的 Agent 保持思考:实测关思考后模型会采信与日历常识矛盾的垃圾帖
+      //    (把休息日说成有当日市场数据),来源甄别/多源对证需要推理;速度让位于正确性。
+      //    用户经界面开关**显式**关思考时 Agent 也尊重(知情选择)。研究阶段同样不受部署默认影响。
+      ...(opts.thinking === false || (opts.thinking === undefined && aiThinkingDisabled() && !tools) ? { disableThinking: true } : {}),
+      timeoutMs: Math.max(1, deadline - Date.now()), signal: controller.signal, ...extra,
+    };
+    // 流式:正文/思考增量逐段交给调用方;结构化输出轮(内部任务)不走流式,避免半截 JSON 被当增量显示
+    if (stream && !extra.responseFormat) {
+      return completeStream(base, (ev) => {
+        stream(ev.type === "delta" ? { type: "delta", text: ev.text } : { type: "thinking", text: ev.text });
+      }).then((r) => checkTruncated(r, isToolStep));
+    }
+    return complete(base).then((r) => checkTruncated(r, isToolStep));
+  };
   const activity = () => (executor ? { toolActivity: [...executor.receipts], toolTexts: [...executor.texts] } : {});
   try {
     if (!executor) {
       const reply = await request({ ...(responseFormat ? { responseFormat } : {}) });
-      return { raw: reply.message.content ?? "" };
+      return {
+        raw: reply.message.content ?? "",
+        ...(opts.allowTruncated && reply.finishReason === "length" ? { truncated: true } : {}),
+      };
     }
     const specs = executor.catalog().map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
     let resultChars = 0;
@@ -359,7 +456,10 @@ async function apiTurn(
     for (let round = 0; round < MAX_API_TOOL_ROUNDS; round += 1) {
       // 软预算:到点不再开新一轮工具,直接进入"用已有结果作答"(见 TOOL_LOOP_BUDGET_* 的说明)
       if (Date.now() - loopStart > loopBudgetMs) { budgetHit = true; break; }
-      const reply = await request({ tools: specs });
+      const reply = await request({ tools: specs }, false);
+      if (opts.allowTruncated && reply.finishReason === "length" && !(reply.message.tool_calls?.length)) {
+        return { raw: reply.message.content ?? "", truncated: true, ...activity() };
+      }
       messages.push(reply.message);
       const calls = reply.message.tool_calls ?? [];
       if (!calls.length) {
@@ -367,10 +467,51 @@ async function apiTurn(
         settled = true;
         break;
       }
-      for (const call of calls) {
-        const content = await apiToolResult(executor, call, API_TOOL_CONTEXT_CHARS - resultChars);
-        resultChars += content.length;
-        messages.push({ role: "tool", tool_call_id: call.id, content });
+      const mustSerial = calls.length <= 1 || calls.some((c) => tools?.find((t) => t.name === c.function?.name)?.serial);
+      if (mustSerial) {
+        for (const call of calls) {
+          const toolName = call.function?.name ?? "";
+          const target = toolCallTarget(call.function?.arguments);
+          stream?.({ type: "tool", name: toolName, state: "start", ...(target ? { target } : {}) });
+          const res = await apiToolResult(executor, call, API_TOOL_CONTEXT_CHARS - resultChars);
+          stream?.({
+            type: "tool", name: toolName, state: "done",
+            ...(target ? { target } : {}),
+            ...(res.receipt ? { ok: res.receipt.ok, duration_ms: res.receipt.duration_ms } : {}),
+          });
+          resultChars += res.content.length;
+          if (opts._liveToolTexts) { opts._liveToolTexts.length = 0; opts._liveToolTexts.push(...executor.texts); }
+          messages.push({ role: "tool", tool_call_id: call.id, content: res.content });
+        }
+      } else {
+        const outputs = new Array<{ content: string; receipt?: ToolReceipt }>(calls.length);
+        let cursor = 0;
+        const workerCount = Math.min(3, calls.length);
+        const runWorker = async () => {
+          for (;;) {
+            const idx = cursor;
+            cursor += 1;
+            if (idx >= calls.length) break;
+            const call = calls[idx]!;
+            const toolName = call.function?.name ?? "";
+            const target = toolCallTarget(call.function?.arguments);
+            stream?.({ type: "tool", name: toolName, state: "start", ...(target ? { target } : {}) });
+            const budget = Math.max(0, Math.min(API_TOOL_RESULT_CHARS, API_TOOL_CONTEXT_CHARS - resultChars));
+            const res = await apiToolResult(executor, call, budget);
+            resultChars += res.content.length;
+            outputs[idx] = res;
+            stream?.({
+              type: "tool", name: toolName, state: "done",
+              ...(target ? { target } : {}),
+              ...(res.receipt ? { ok: res.receipt.ok, duration_ms: res.receipt.duration_ms } : {}),
+            });
+          }
+        };
+        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+        if (opts._liveToolTexts) { opts._liveToolTexts.length = 0; opts._liveToolTexts.push(...executor.texts); }
+        for (let i = 0; i < calls.length; i += 1) {
+          messages.push({ role: "tool", tool_call_id: calls[i]!.id, content: outputs[i]!.content });
+        }
       }
     }
     messages.push({
@@ -382,7 +523,11 @@ async function apiTurn(
           : "工具调用轮数已达上限。请**不要再调用工具**，用现在已有的结果作答，并说明哪些没有查到。",
     });
     const reply = await request({ ...(responseFormat ? { responseFormat } : {}) });
-    return { raw: reply.message.content ?? "", ...activity() };
+    return {
+      raw: reply.message.content ?? "",
+      ...(opts.allowTruncated && reply.finishReason === "length" ? { truncated: true } : {}),
+      ...activity(),
+    };
   } catch (e) {
     if (e instanceof ChatError) throw e;
     const code = e instanceof DirectTransportError ? e.code : "";
@@ -415,7 +560,7 @@ export async function chatSend(
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600_000) {
     throw new ChatError("bad_timeout", "内部任务超时须为 1–600000 毫秒");
   }
-  const maxMessage = Math.max(1, Math.min(Number(opts.maxMessage) || MAX_MESSAGE, 64_000));
+  const maxMessage = Math.max(1, Math.min(Number(opts.maxMessage) || MAX_MESSAGE, MAX_MESSAGE_CAP));
   if (message.length > maxMessage) throw new ChatError("message_too_long", `消息过长(> ${maxMessage} 字符)`);
 
   const context = String(opts.contextText ?? "").trim();
@@ -445,12 +590,17 @@ export async function chatSend(
     );
   }
 
+  if (!req.llm && opts.modelOverride && rt.runtime === "api") {
+    rt = { ...rt, api: { ...rt.api, model: opts.modelOverride } };
+  }
+
   // 🔴 会话表的键必须带上**真实数据根**与**来源指纹**,不能只用客户端给的会话名:
   //    另一个数据根用同名会话(`default` 尤其容易撞)不能接上别人的上下文;
   //    换了大脑 / key / 模型也不能续用旧会话。分隔符用 NUL:会话名的字符集(SESSION_RE)不含它。
   const persistent = opts.persistent !== false;
   const source = rt.runtime === "local-agent" ? `local:${rt.agent}` : `api:${apiFingerprint(rt.api)}`;
-  const sessionKey = `${dataRoot}\u0000${source}\u0000${reportScopeFingerprint}\u0000${session}`;
+  const sessionScope = opts.sessionRoot ?? dataRoot;
+  const sessionKey = `${sessionScope}\u0000${source}\u0000${reportScopeFingerprint}\u0000${session}`;
   let s = persistent ? sessions.get(sessionKey) : undefined;
   if (persistent && s?.busy) throw new ChatError("chat_busy", "这个 Agent 会话正在回答上一条消息");
   if (!s || s.turns.length >= MAX_TURNS * 2) {
@@ -459,6 +609,9 @@ export async function chatSend(
       reserveSessionSlot();
     }
     s = { turns: [], lastUsed: Date.now(), busy: false };
+    if (opts.clientHistory?.length) {
+      for (const h of opts.clientHistory) rememberTurn(s, h.role, h.text);
+    }
     if (persistent) sessions.set(sessionKey, s);
   }
 
@@ -467,6 +620,19 @@ export async function chatSend(
   const turnBody = context ? `${context}\n\n---\n\n【用户本轮问题】\n${message}` : message;
   const history = recentTurns(s);
   const t0 = Date.now();
+  // 红线关闭时按增量直播;红线开启时对模型 API 走按段安全门控流式(未闭合段落或单行不提前放出,最终由整段 gate 收口)。
+  const liveToolTexts: string[] = [];
+  const gatedEmitter = opts.onStream && !aiRedlineDisabled() && !opts.skipGate && rt.runtime === "api"
+    ? createGatedLineEmitter(opts.onStream, {
+      apiKey: rt.api.apiKey,
+      numberGate: opts.numberGate,
+      getSources: () => [systemPrompt, turnBody, ...history.map((x) => x.text), ...liveToolTexts],
+    })
+    : null;
+  const liveStream = opts.onStream
+    ? (aiRedlineDisabled() || opts.skipGate ? opts.onStream : gatedEmitter?.push)
+    : undefined;
+  const turnOpts: ChatSendOptions = { ...opts, onStream: liveStream, _liveToolTexts: liveToolTexts };
   let turn: TurnRaw;
   if (persistent) s.busy = true;
   try {
@@ -474,17 +640,20 @@ export async function chatSend(
       // 本机 CLI 每轮是一次独立会话:历史由产品在进程内保管,拼进用户层
       const transcript = history.map((x) => `${x.role === "user" ? "用户" : "Agent"}：${x.text}`).join("\n\n");
       const userPrompt = transcript ? `【本会话此前内容】\n${transcript}\n\n【本轮】\n${turnBody}` : turnBody;
-      turn = await localAgentTurn(opts, rt.agent, rt.env, systemPrompt, userPrompt, timeoutMs);
+      turn = await localAgentTurn(turnOpts, rt.agent, rt.env, systemPrompt, userPrompt, timeoutMs);
+      // CLI 没有逐字通道:整段作为一次增量给出,由前端打字机渲染出"流式"观感
+      if (liveStream && turn.raw) liveStream({ type: "delta", text: turn.raw });
     } else {
-      turn = await apiTurn(opts, rt.api, systemPrompt, history, turnBody, timeoutMs);
+      turn = await apiTurn(turnOpts, rt.api, systemPrompt, history, turnBody, timeoutMs);
     }
+    gatedEmitter?.flush();
   } finally {
     if (persistent) s.busy = false;
     s.lastUsed = Date.now();
   }
 
   const clean = scrubKey(turn.raw, rt.runtime === "api" ? rt.api.apiKey : "");
-  const gated = opts.skipGate ? { reply: clean, redacted: 0 } : applyGate(clean);
+  const gated = opts.skipGate || aiRedlineDisabled() ? { reply: clean, redacted: 0 } : applyGate(clean);
   const redacted = gated.redacted;
   // 数字闸门放在红线之后:被整行移除的内容不用再核对;出处 = 本轮发给模型的全部文字 + 工具结果
   const numbers = opts.numberGate && !opts.skipGate
@@ -495,12 +664,17 @@ export async function chatSend(
   if (citationErrors.length) {
     throw new ChatError("report_citation_invalid", `Agent 没有保留可核验的资料引用：${citationErrors.join("；")}`);
   }
-  // 模型 API 的会话里,资料正文每轮都随本轮问题重新给;历史只记问题本身,省得同一份资料在历史里堆叠
-  rememberTurn(s, "user", rt.runtime === "local-agent" ? turnBody : message);
-  rememberTurn(s, "assistant", reply);
+  // 截断的半截回答不进入后端正式对话历史,保持上文纯净;完整回答才入历史
+  if (!turn.truncated) {
+    // 模型 API 的会话里,资料正文每轮都随本轮问题重新给;历史只记问题本身,省得同一份资料在历史里堆叠
+    rememberTurn(s, "user", rt.runtime === "local-agent" ? turnBody : message);
+    rememberTurn(s, "assistant", reply);
+  }
   s.lastUsed = Date.now();
   return {
     session, reply, redacted, duration_ms: Date.now() - t0,
+    model: rt.runtime === "api" ? (rt.api.model ?? "") : rt.agent,
+    ...(turn.truncated ? { truncated: true } : {}),
     ...(turn.toolActivity ? { tool_activity: turn.toolActivity } : {}),
     ...(numbers.masked ? { numbers_masked: numbers.masked } : {}),
   };
@@ -696,6 +870,7 @@ function publicAgentFailure(error: unknown, key: string): ChatError {
  */
 export function applyGate(text: string): { reply: string; redacted: number } {
   if (!text.trim()) return { reply: "(没有拿到回答)", redacted: 0 };
+  if (aiRedlineDisabled()) return { reply: text, redacted: 0 };
   const g = complianceGate(text);
   if (g.ok) return { reply: text, redacted: 0 };
   const bad = new Map<number, string>();
@@ -711,6 +886,110 @@ export function applyGate(text: string): { reply: string; redacted: number } {
     bad.has(i + 1) ? "〔该行触发产出红线,已移除〕" : l,
   );
   return { reply: lines.join("\n"), redacted: bad.size };
+}
+
+/**
+ * 按段落边界缓冲的安全流式门控器:
+ * - `thinking` / `tool` 事件直接透传;
+ * - `delta` 仅在段落已闭合(遇到空行、标题、表格行、代码围栏切换或下一个列表项)时对完整段落过 gate 后放出;
+ * - 若安全行仍存在 `[tag]` 形式跨行引用可能,保守对剥除方括号后的文本二次校验,命中即整行替换;
+ * - 单行未换行文本或末尾未闭合段落留给整轮结束后的 `applyGate` 终稿处理。
+ */
+export function createGatedLineEmitter(
+  emit: (ev: ChatStreamEvent) => void,
+  opts: { apiKey?: string; skipGate?: boolean; numberGate?: boolean; getSources?: () => string[] },
+): { push: (ev: ChatStreamEvent) => void; flush: () => void } {
+  let lineBuf = "";
+  let paraLines: string[] = [];
+  let inFence = false;
+
+  const sanitizeLine = (line: string): string => {
+    let safe = opts.apiKey ? scrubKey(line, opts.apiKey) : line;
+    if (!opts.skipGate && !aiRedlineDisabled() && safe.includes("[") && safe.includes("]")) {
+      const strippedBrackets = safe.replace(/\[([^\[\]]+)\]/g, "$1");
+      if (!complianceGate(strippedBrackets).ok) {
+        safe = "〔该行触发产出红线,已移除〕";
+      }
+    }
+    return safe;
+  };
+
+  const flushParagraph = () => {
+    if (!paraLines.length) return;
+    const rawBlock = paraLines.join("\n");
+    paraLines = [];
+    const scrubBlock = opts.apiKey ? scrubKey(rawBlock, opts.apiKey) : rawBlock;
+    const gated = !opts.skipGate && !aiRedlineDisabled() ? applyGate(scrubBlock).reply : scrubBlock;
+    const safeLines = gated.split("\n").map(sanitizeLine);
+    let out = safeLines.join("\n");
+    if (opts.numberGate && !opts.skipGate && opts.getSources) {
+      out = gateNumbers(out, opts.getSources()).reply;
+    }
+    if (out) emit({ type: "delta", text: `${out}\n` });
+  };
+
+  const acceptCompleteLine = (line: string) => {
+    const trimmed = line.trim();
+    if (/^(?:```|~~~)/.test(trimmed)) {
+      if (inFence) {
+        paraLines.push(line);
+        inFence = false;
+        flushParagraph();
+      } else {
+        flushParagraph();
+        inFence = true;
+        paraLines.push(line);
+      }
+      return;
+    }
+    if (inFence) {
+      paraLines.push(line);
+      return;
+    }
+    if (!trimmed) {
+      flushParagraph();
+      emit({ type: "delta", text: `${line}\n` });
+      return;
+    }
+    if (/^(?:#{1,6}\s|\|)/.test(trimmed)) {
+      flushParagraph();
+      paraLines.push(line);
+      flushParagraph();
+      return;
+    }
+    if (/^(?:[-*+]|\d+[.)])\s/.test(trimmed)) {
+      flushParagraph();
+      paraLines.push(line);
+      return;
+    }
+    paraLines.push(line);
+  };
+
+  return {
+    push(ev) {
+      if (ev.type !== "delta") {
+        emit(ev);
+        return;
+      }
+      lineBuf += ev.text;
+      let nl = lineBuf.indexOf("\n");
+      while (nl >= 0) {
+        const line = lineBuf.slice(0, nl);
+        lineBuf = lineBuf.slice(nl + 1);
+        acceptCompleteLine(line);
+        nl = lineBuf.indexOf("\n");
+      }
+    },
+    flush() {
+      if (lineBuf) {
+        const rem = lineBuf;
+        lineBuf = "";
+        acceptCompleteLine(rem);
+      }
+      if (inFence) inFence = false;
+      flushParagraph();
+    },
+  };
 }
 
 /** 诊断用:当前有几个活动会话 */

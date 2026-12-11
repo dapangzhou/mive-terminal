@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /q-admin-
+Disallow: /my-stocks
+Disallow: /calendar
+Disallow: /inbox
+Disallow: /my-reports
+Disallow: /notes
+Disallow: /settings
+
+Sitemap: https://mive.top/sitemap.xml

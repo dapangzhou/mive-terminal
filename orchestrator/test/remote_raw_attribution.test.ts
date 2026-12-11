@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import "../src/finance/register.ts";   // 测试文件也是入口:插件要先注册
 import type { RunConfig } from "../src/config.ts";
 import { loadLedgerFromDisk } from "../src/fetchrun.ts";
-import { createRemoteFetchExecutor } from "../src/remote_fetch.ts";
+import { createRemoteFetchExecutor, extractTarEntries } from "../src/remote_fetch.ts";
 import type { EndpointDef } from "../src/registry.ts";
 import { loadRun, validateFetchIntegrity } from "../src/validator.ts";
 
@@ -44,6 +44,33 @@ function tarGz(entries: { name: string; body: string }[]): Buffer {
   return zlib.gzipSync(Buffer.concat(blocks));
 }
 
+function paxRecord(key: string, value: string): Buffer {
+  const payload = `${key}=${value}\n`;
+  let len = Buffer.byteLength(payload) + 2;
+  while (Buffer.byteLength(`${len} ${payload}`) !== len) len = Buffer.byteLength(`${len} ${payload}`);
+  return Buffer.from(`${len} ${payload}`, "utf8");
+}
+
+function tarHeader(name: string, size: number, type = "0"): Buffer {
+  const header = Buffer.alloc(512);
+  header.write(name.slice(0, 100), 0, "utf8");
+  header.write(`${size.toString(8).padStart(11, "0")}\0`, 124, "ascii");
+  header[156] = type.charCodeAt(0);
+  return header;
+}
+
+function tarGzPaxLongName(name: string, body: string): Buffer {
+  const pax = paxRecord("path", name);
+  const data = Buffer.from(body, "utf8");
+  const paxPad = (512 - (pax.length % 512)) % 512;
+  const dataPad = (512 - (data.length % 512)) % 512;
+  return zlib.gzipSync(Buffer.concat([
+    tarHeader("././@PaxHeader", pax.length, "x"), pax, Buffer.alloc(paxPad),
+    tarHeader(name, data.length, "0"), data, Buffer.alloc(dataPad),
+    Buffer.alloc(1024),
+  ]));
+}
+
 const TS = "2026-10-01T10:00:00+08:00";
 const ENVELOPE = {
   script: SCRIPT, symbol: "300308", market: "SZ", status: "ok", fetched_at: TS,
@@ -53,6 +80,13 @@ const ENVELOPE = {
     endpoint: "qt", fetched_at: TS, adjustment: "none", raw_ref: "raw/x.json" }],
   extra: { raw_files: ["x.json"] }, errors: [], missing: [],
 };
+
+test("超过 ustar 100 字节的 raw 文件名按 PAX path 还原(研究首阶段回归)", () => {
+  const name = "raw/extracted_baostock_query_stock_basic_query_stock_industry_20261019T184111502257_1530469_1f74.json";
+  const entries = extractTarEntries(zlib.gunzipSync(tarGzPaxLongName(name, "{}")));
+  assert.deepEqual(entries.map((e) => e.name), [name]);
+  assert.equal(entries[0]!.data.toString("utf8"), "{}");
+});
 
 test("中继取数的账本 raw_files 用 basename,终检不把落回的 raw 判成未登记(修前红)", async () => {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vr-remote-raw-"));

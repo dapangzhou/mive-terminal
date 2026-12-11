@@ -45,7 +45,7 @@ function DueRow({ it, today, onSaved }: { it: VerdictItem; today: string; onSave
 
     {/* 一条公告都没有时不做折叠:「0 条」和「没有来源 / 没取到」要直接看得见,别藏在点开之后 */}
     {it.facts.length === 0
-      ? <p className="mt-2 text-xs text-muted-foreground">{it.facts_source ? `${it.since} 以来:` : ""}{it.facts_note}{it.facts_source && <span className="text-muted-foreground/70"> · {[it.facts_source, fetchedText(it)].filter(Boolean).join(" · ")}</span>}</p>
+      ? <p className="mt-2 text-xs text-muted-foreground">{it.facts_source ? `${it.since} 以来:` : ""}{it.facts_note}{it.facts_source && <span className="text-muted-foreground"> · {[it.facts_source, fetchedText(it)].filter(Boolean).join(" · ")}</span>}</p>
       : <details className="mt-2 text-xs" open={it.facts.length <= 5}>
         <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{it.since} 以来的公司公告 {it.facts_total} 条</summary>
         <ul className="mt-1.5 space-y-1 border-l border-border/60 pl-3">
@@ -102,7 +102,7 @@ export function VerdictPanel({ data, error, onChanged }: { data: VerdictResult |
       <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold"><History className="h-4 w-4 text-muted-foreground" />判据回看</h2>
       <p className="mb-3 text-[11px] leading-5 text-muted-foreground">只数你写的判据有没有兑现,不算涨跌、不算胜率。</p>
       {total === 0
-        ? <p className="text-sm text-muted-foreground">还没有判据。在 <Link to="/research" className="text-primary hover:underline">个股研究</Link> 页选一只股票,「概览」最下面的「我的论点与判据」里写一条带到期日的裁决点,到期时这里和「提醒」会告诉你。</p>
+        ? <p className="text-sm text-muted-foreground">还没有判据。在 <Link to="/research" className="text-primary underline underline-offset-2">个股研究</Link> 页选一只股票,「概览」最下面的「我的论点与判据」里写一条带到期日的裁决点,到期时这里和「提醒」会告诉你。</p>
         : <div className="grid gap-3 sm:grid-cols-2">{data.calibration.map((r) => {
           const cells: [string, number][] = [[r.met_label, r.met], [r.broken_label, r.broken], ["不再跟踪", r.dropped], ["到期没判", r.due_unjudged], ["还没到期", r.upcoming], ["没写到期日", r.no_due]];
           return <div key={r.type} className="rounded-xl border border-border/50 p-3">

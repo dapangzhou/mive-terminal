@@ -16,4 +16,4 @@ ExecStart=/bin/bash /opt/vibe-research/deploy/cleanup-tmp.sh 30
 # 引用感知:只删「老于 7 天且没有任何持久产物(snapshots/runs/reports/chat-web)引用」的 raw 文件;
 # 同一支脚本顺带清理过期用量日志(ai-usage / fetch-metered,默认保留 90 天)。
 # 🔴 不能按龄直删 raw:snapshots 的 raw_ref 指进这些目录(「打开网页就有存档」要能回查原文)。
-ExecStart=/opt/vibe-research/.venv/bin/python /opt/vibe-research/deploy/cleanup-cache.py --data-root /opt/vibe-research/.local --days 7
+ExecStart=/opt/vibe-research/.venv/bin/python /opt/vibe-research/deploy/cleanup-cache.py --data-root /opt/vibe-research/.local --days 3 --max-gb 12

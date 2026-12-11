@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 统一报告壳：主题键 vr-theme（report-theme.js 处理，默认浅色） -->
+<title>卦案周报 · 2026-12-10 · mive.top</title>
+<meta name="description" content="卜卦选股前向验证周报：卦案校准、分层统计与每周一卦精讲。">
+<link rel="stylesheet" href="https://mive.top/report-nav.css">
+<link rel="stylesheet" href="https://mive.top/report-theme.css">
+<script src="https://mive.top/report-theme.js"></script>
+<style>
+.wrap{max-width:1000px;margin:0 auto;padding:20px 16px 70px}
+h1{font-size:22px;letter-spacing:2px;margin:8px 0 4px}
+h2{font-size:15px;letter-spacing:1px;margin:0 0 10px}
+.meta{font-size:12px;color:var(--muted,#666);line-height:1.8}
+.card{border:1px solid var(--line,rgba(128,128,128,.25));border-radius:10px;padding:16px;margin:14px 0;background:var(--panel,transparent)}
+.sec{margin:10px 0 16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.kpi{border:1px solid var(--line,rgba(128,128,128,.25));border-radius:8px;padding:10px 12px}
+.kpi .kl{font-size:11px;color:var(--muted,#777)}
+.kpi .kv{font-size:18px;font-variant-numeric:tabular-nums;margin-top:2px}
+.arc{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:560px}
+th{text-align:left;font-weight:500;font-size:11px;color:var(--muted,#777);padding:7px 8px;border-bottom:1px solid var(--line,rgba(128,128,128,.25));white-space:nowrap}
+td{padding:7px 8px;border-bottom:1px solid var(--line,rgba(128,128,128,.12));vertical-align:top;line-height:1.6}
+td.y{white-space:nowrap}
+td.v{color:var(--muted,#777);font-size:12px}
+td.tg{white-space:nowrap;font-size:11px;color:var(--muted,#888)}
+.up{color:#c0392b}.dn{color:#1a7a5c}
+.gc{font-size:13px;line-height:1.9;margin:6px 0}
+.gv{font-size:12px;color:var(--muted,#777);line-height:1.8;margin:4px 0 8px}
+.case{border-left:3px solid var(--accent,#b3341f);padding:6px 10px;margin:10px 0;background:rgba(128,128,128,.05);border-radius:0 8px 8px 0}
+.cs{font-size:11.5px;color:var(--muted,#777)}
+.co{font-size:12.5px;line-height:1.8;margin:4px 0}
+.cv{font-size:12px;color:var(--muted,#777);line-height:1.7}
+.note{border:1px solid rgba(192,57,43,.35);background:rgba(192,57,43,.06);border-radius:8px;padding:12px 14px;font-size:12.5px;line-height:1.9;margin:14px 0}
+footer{text-align:center;font-size:11.5px;color:var(--muted,#888);margin-top:24px;line-height:2}
+@media(max-width:520px){.kpis{grid-template-columns:1fr 1fr}h1{font-size:19px}}
+</style>
+</head>
+<body><div class="wrap">
+<header>
+  <div class="report-nav"><a href="https://mive.top/">← 返回 Mive Terminal 工作台</a>　<a href="https://mive.top/xuanxue/">卜卦选股 →</a>　<a href="https://mive.top/xuanxue/ledger.html">决策台账 →</a></div>
+  <h1>卦案周报 · 前向验证</h1>
+  <div class="meta">窗口 <b>2026-12-04 ~ 2026-12-07 ~ 2026-12-08 ~ 2026-12-09 ~ 2026-12-10</b> · 数据截至 <b>2026-12-10</b> · 纯规则计算，不调用模型 · 收盘刷新时自动生成</div>
+</header>
+
+<section class="card">
+  <div class="sec"><h2>本周概览</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="kl">本周窗口卦案</div><div class="kv">26,853</div></div>
+      <div class="kpi"><div class="kl">本周已结算</div><div class="kv">0</div></div>
+      <div class="kpi"><div class="kl">累计校准样本</div><div class="kv">343,155</div></div>
+      <div class="kpi"><div class="kl">T+1 超额胜率</div><div class="kv">50.0%</div></div>
+    </div>
+    <div class="arc"><table><thead><tr><th>交易日</th><th>全市场收益中位</th><th>上涨占比</th><th>样本</th></tr></thead><tbody><tr><td>2026-12-04</td><td class="dn">-4.37%</td><td>8%</td><td>5368</td></tr><tr><td>2026-12-07</td><td class="dn">-1.61%</td><td>28%</td><td>5370</td></tr><tr><td>2026-12-08</td><td class="up">3.47%</td><td>94%</td><td>5370</td></tr><tr><td>2026-12-09</td><td class="dn">-1.42%</td><td>18%</td><td>5370</td></tr><tr><td>2026-12-10</td><td class="up">1.30%</td><td>85%</td><td>5371</td></tr></tbody></table></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="sec"><h2>分层校准 · 按评级（累计）</h2>
+    <div class="meta" style="margin-bottom:8px">超额 = 个股收益 − 当日全市场中位收益。若卦象无预测力，各评级层的超额胜率应都在 50% 附近、超额均值无系统差异——这正是回测结论（IC≈0.0007）的前向复核。</div>
+    <div class="arc"><table><thead><tr><th>评级</th><th>样本</th><th>T+1 原始胜率</th><th>T+1 超额胜率</th><th>T+1 超额均值</th><th>T+5 超额胜率</th><th>T+5 超额均值</th></tr></thead><tbody><tr><td>大吉</td><td>24985</td><td>42.3%</td><td>50.3%</td><td>+0.197%</td><td>50.0%</td><td>+0.490%</td></tr><tr><td>吉</td><td>75124</td><td>42.7%</td><td>50.0%</td><td>+0.200%</td><td>50.1%</td><td>+0.477%</td></tr><tr><td>平</td><td>129737</td><td>43.3%</td><td>50.0%</td><td>+0.185%</td><td>50.0%</td><td>+0.461%</td></tr><tr><td>谨慎</td><td>77586</td><td>42.6%</td><td>49.7%</td><td>+0.180%</td><td>49.9%</td><td>+0.491%</td></tr><tr><td>凶</td><td>35723</td><td>41.6%</td><td>50.2%</td><td>+0.203%</td><td>49.9%</td><td>+0.502%</td></tr></tbody></table></div>
+  </div>
+</section>
+
+
+
+<section class="card">
+  <div class="sec"><h2>每周精讲 · 第 27 卦 颐 ䷚</h2>
+    <div class="gc">卦辞：「贞吉，观颐，自求口实。」</div>
+    <div class="gv">白话（自撰）：守正则吉。观察颐养之道，靠自己求取口中之食。颐养身心，宜自食其力、慎言节食。</div>
+    <div class="gc">彖曰：「颐，“贞吉”，养正则吉也。“观颐”，观其所养也。“自求口实”，观其自养也。天地养万物，圣人养贤以及万民。颐之时，义大矣哉！」</div>
+    <div class="gc">大象曰：「山下有雷，颐。君子以慎言语，节饮食。」</div>
+  </div>
+  <div class="sec"><h2>六爻 · 爻辞与爻位</h2>
+    <div class="arc"><table><thead><tr><th>爻</th><th>爻辞</th><th>白话（自撰）</th><th>爻位</th></tr></thead><tbody><tr><td class="y">初九</td><td>舍尔灵龟，观我朵颐，凶。</td><td class="v">舍尔灵龟（舍弃你的灵龟），观我朵颐（看我大嚼），凶。宜戒舍己逐人、贪羡失正。</td><td class="tg">当位·有应</td></tr><tr><td class="y">六二</td><td>颠颐；拂经于丘颐，征凶。</td><td class="v">颠颐（颠倒颐养），拂经（违背常道），于丘颐（求养于高丘），征凶。宜戒求养失道、妄进致凶。</td><td class="tg">当位·中·乘刚</td></tr><tr><td class="y">六三</td><td>拂颐；贞凶，十年勿用；无攸利。</td><td class="v">拂颐（违背颐养），守正防凶，十年勿用，无攸利。宜戒养道失正、久不可用。</td><td class="tg">失位·有应</td></tr><tr><td class="y">六四</td><td>颠颐，吉；虎视眈眈，其欲逐逐，无咎。</td><td class="v">颠颐，吉。虎视眈眈，其欲逐逐，无咎。宜上施下养、威而不猛。</td><td class="tg">当位·有应</td></tr><tr><td class="y">六五</td><td>拂经；居贞吉，不可涉大川。</td><td class="v">拂经（违背常道），居贞吉，不可涉大川。宜守正居常、不可涉险。</td><td class="tg">失位·中</td></tr><tr><td class="y">上九</td><td>由颐；厉吉，利涉大川。</td><td class="v">由颐（由己颐养天下），厉吉，利涉大川。宜任养民之责、虽厉得吉。</td><td class="tg">失位·有应</td></tr></tbody></table></div>
+  </div>
+  
+</section>
+
+<div class="note"><b>诚实注记：</b>起卦评分经 30 交易日 × 3,051 只严格 T+1 回测与 303 日横截面 IC 检验，<b>对未来收益没有预测力（IC≈0.0007）</b>；卦象只由代码、日期、时辰、报数决定，与价格量独立，这是数学必然。本周报的价值不是证明占筮灵验，而是：① 用持续前向数据复核这一结论；② 把《周易》的象数义理作为决策反思与文化研究装置；③ 用纪律（仓位/止损/不追高）替代预测。<b>不构成任何投资建议。</b></div>
+
+<footer>卦案周报 · 卜卦选股前向验证台账自动生成<br>数据：ledger_stats.json / ledger_casts.jsonl / 日 K（腾讯·新浪）· 精讲文本：《周易》通行本（公有领域），白话自撰</footer>
+</div></body>
+</html>

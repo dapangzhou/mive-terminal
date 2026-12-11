@@ -1,27 +1,42 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" class="light" data-theme="light" data-theme-pref="system">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Mive Terminal：A股、美股、港股投研工作台，覆盖行情复盘、资讯、产业研究、个股研究、多空辩论与回测。" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7f6f3" />
+    <meta name="robots" content="index,follow" />
+    <link rel="canonical" href="https://mive.top/" />
+    <link rel="manifest" href="/manifest.webmanifest?v=20261124b" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Mive Terminal" />
+    <meta property="og:title" content="Mive Terminal · A股、美股、港股投研工作台" />
+    <meta property="og:description" content="行情复盘、资讯雷达、产业信号、个股研究、多空辩论与回测。" />
+    <meta property="og:url" content="https://mive.top/" />
+    <meta property="og:image" content="https://mive.top/og-cover.png?v=20261124b" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Mive Terminal · A股、美股、港股投研工作台" />
+    <meta name="twitter:description" content="行情复盘、资讯雷达、产业信号、个股研究、多空辩论与回测。" />
+    <meta name="twitter:image" content="https://mive.top/og-cover.png?v=20261124b" />
     <!-- 占位:真正的标题由组装根按注册进来的垂类品牌名写入(见 main.tsx)。
          🔴 别在这里写死栏目名 —— 这是 Core 的壳,换个行业不该改它。 -->
-    <title>Vibe Research</title>
+    <title>Mive Terminal · A股、美股、港股投研工作台</title>
     <!-- 站点图标:不写 <link> 时浏览器会探 /favicon.ico,而它落在 SPA 回退上、返回的是 HTML ——
          证书与资源都正常,只有标签页一直没有图标。文件在 public/,构建时拷到站点根。 -->
-    <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!-- 首帧就按上次选择上色,避免深色用户先闪一下白屏(令牌默认是浅色) -->
-    <script>
-      try {
-        var t = localStorage.getItem("vra-theme");
-        document.documentElement.dataset.theme = t === "light" ? "light" : "dark";
-      } catch (e) {
-        document.documentElement.dataset.theme = "dark";
-      }
-    </script>
+    <link rel="icon" href="/favicon.ico?v=20261124b" sizes="16x16 32x32 48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261124b" />
+    <!-- 首帧就按上次选择上色；没选过默认浅色，深色用户也不会先闪一下浅色 -->
+    <script src="/theme-init.js"></script>
+    <!-- 先把自选台账发出去，让这次跨境往返与主 JS 下载并行（见 public/boot-ledger.js）。
+         用 async 不阻塞解析；backend.ledger() 会复用这份响应，主模块自己不会再发一次。 -->
+    <script src="/boot-ledger.js?v=1" async></script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- 保持根容器覆盖视口，避免启动状态的上边距折叠到 body，挂载时整页跳动。 -->
+    <div id="root" style="min-height:100dvh;display:flow-root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

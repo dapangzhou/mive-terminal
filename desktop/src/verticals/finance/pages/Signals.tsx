@@ -1,10 +1,14 @@
 import { Fragment, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   Thermometer, RefreshCw, Loader2, AlertCircle, Info, Gauge, CalendarClock, History, LineChart,
-  Factory, MemoryStick, Boxes, Ship, Users, ClipboardList, Scale, TrendingUp, Landmark, Search, Sparkles, ExternalLink,
+  Factory, MemoryStick, Boxes, Ship, Users, ClipboardList, Scale, TrendingUp, Landmark, Search, Sparkles, ExternalLink, Pickaxe,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { PageTabs } from "@/components/ui/PageTabs";
+import { RefreshButton } from "@/components/ui/RefreshButton";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { useArchiveThenRefresh } from "../../../core/data/useArchiveThenRefresh";
 import { GlassCard } from "@/components/ui/GlassCard";
@@ -86,7 +90,7 @@ function SpotCard({ g }: { g: GpuSpot }) {
           {g.stale && <StaleBadge observedAt={g.observed_at} fetchError={g.fetch_error} />}
         </div>
         <p className="mt-2 text-sm text-muted-foreground">{g.note || "当前无在租报价"}</p>
-        <p className="mt-1 text-[11px] text-muted-foreground/60">这是市场状态，不是数据故障。</p>
+        <p className="mt-1 text-[11px] text-muted-foreground">这是市场状态，不是数据故障。</p>
       </div>
     );
   }
@@ -167,7 +171,7 @@ function ForwardMonthPanel({ m }: { m: ForwardMonth }) {
         </span>
       </div>
       <EChart option={option} height={230} />
-      <p className="mt-1 text-center text-[11px] text-muted-foreground/60">
+      <p className="mt-1 text-center text-[11px] text-muted-foreground">
         {m.month} 月均租金落在各价位区间的预期概率 · {m.close_date} 结算
       </p>
     </div>
@@ -294,18 +298,10 @@ function GpuRentPanel() {
           {loading && <span className="text-[11px]">正在取…（这一页还没有存档）</span>}
           {staleNote && <span className="text-[11px] text-warning">{staleNote}</span>}
         </span>
-        <button onClick={refresh} disabled={refreshing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
-          {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {refreshing ? "抓取中…（远期 123 张合约逐档拉取，约 1 分钟）" : "刷新"}
-        </button>
+        <RefreshButton onClick={refresh} loading={refreshing} busyLabel="抓取中…（远期 123 张合约逐档拉取，约 1 分钟）" />
       </div>
 
-      {err && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" /> {err}
-        </div>
-      )}
+      {err && <ErrorBanner>{err}</ErrorBanner>}
       {data?.errors && data.errors.length > 0 && (
         <div className="mb-3 rounded-lg border border-warning/30 bg-warning/5 p-3 text-xs text-warning">
           <p className="mb-1 font-medium">本轮有数据源抓取失败（对应区块显示上一次的数据）：</p>
@@ -314,9 +310,9 @@ function GpuRentPanel() {
       )}
 
       {!hasData && !err ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">
+        <EmptyState className="rounded-lg border border-dashed border-border/70 p-8 text-muted-foreground">
           还没有抓取数据，点上方<b className="text-foreground">「刷新」</b>拉取（约 30 秒）。
-        </div>
+        </EmptyState>
       ) : hasData && (
         <>
           {/* ① 近一年走势 */}
@@ -324,13 +320,13 @@ function GpuRentPanel() {
             <LineChart className="h-4 w-4 text-primary" /> 近一年租金走势 · 每日中位价
             {histStale.length > 0 && <StaleBadge observedAt={histStale[0]!.observed_at} fetchError={histStale[0]!.fetch_error} />}
           </div>
-          <p className="mb-2 text-[11px] text-muted-foreground/70">
+          <p className="mb-2 text-[11px] text-muted-foreground">
             {data!.history_source}
           </p>
           {histGpus.some((g) => g.points?.length) ? (
             <EChart option={trendOption} height={320} />
           ) : (
-            <p className="py-6 text-center text-sm text-muted-foreground/60">
+            <p className="py-6 text-center text-sm text-muted-foreground">
               历史序列暂不可用{histGpus.find((g) => g.err) ? `：${histGpus.find((g) => g.err)!.err}` : ""}
             </p>
           )}
@@ -339,7 +335,7 @@ function GpuRentPanel() {
           <div className="mb-1.5 mt-6 flex items-center gap-1.5 text-sm font-semibold">
             <Gauge className="h-4 w-4 text-primary" /> 现货租金 · 最新观测值
           </div>
-          <p className="mb-3 text-[11px] text-muted-foreground/70">{data!.spot_source}</p>
+          <p className="mb-3 text-[11px] text-muted-foreground">{data!.spot_source}</p>
           <div className="grid gap-3 sm:grid-cols-3">
             {data!.spot.gpus.map((g) => <SpotCard key={g.gpu} g={g} />)}
           </div>
@@ -349,7 +345,7 @@ function GpuRentPanel() {
             <CalendarClock className="h-4 w-4 text-primary" /> 远期 · 全球资金的预期概率（仅 B200）
             {fw?.stale && <StaleBadge observedAt={fw.observed_at} fetchError={fw.fetch_error} />}
           </div>
-          <p className="mb-3 text-[11px] text-muted-foreground/70">
+          <p className="mb-3 text-[11px] text-muted-foreground">
             {data!.forward_source}
             {fw?.n_contracts != null && ` · 在市合约 ${fw.n_contracts} 张 · 有报价结算月 ${months.length} 个${
               fw.n_months != null && fw.n_months > months.length ? `（另 ${fw.n_months - months.length} 个月暂无报价）` : ""}`}
@@ -366,7 +362,7 @@ function GpuRentPanel() {
               {hasCurve && (
                 <div className="mb-4">
                   <EChart option={curveOption} height={240} />
-                  <p className="mt-1 text-center text-[11px] text-muted-foreground/60">
+                  <p className="mt-1 text-center text-[11px] text-muted-foreground">
                     同一把尺子（Ornn 指数月均）：实线 = 已结算月的实际落点（取区间中点），虚线 = 各结算月的市场预期中位
                   </p>
                 </div>
@@ -386,7 +382,7 @@ function GpuRentPanel() {
               </div>
               {month && <ForwardMonthPanel m={month} />}
               {settledText && (
-                <p className="mt-3 text-[11px] text-muted-foreground/70">
+                <p className="mt-3 text-[11px] text-muted-foreground">
                   已结算月份（月均实际落点，可与上方历史曲线互证）：{settledText}
                 </p>
               )}
@@ -396,7 +392,7 @@ function GpuRentPanel() {
               <span className="font-mono text-foreground">{fw.lowest.month}</span> 合约月：公开预期市场给出的「月均租价低于最低档{" "}
               <span className="font-mono text-foreground">${fw.lowest.strike_usd}</span>/卡时」的概率约{" "}
               <span className="font-mono text-foreground">{pctShare(fw.lowest.p_below)}</span>。
-              <span className="block text-[11px] text-muted-foreground/70">只有这一个读数：这次没取到逐档阶梯，不画分布、不算中位数。</span>
+              <span className="block text-[11px] text-muted-foreground">只有这一个读数：这次没取到逐档阶梯，不画分布、不算中位数。</span>
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">这次的取数结果里没有远期这一项。</p>
@@ -421,7 +417,7 @@ function GpuRentPanel() {
 
 // A 股红涨绿跌(与整个看板一致);没有数是灰色,不兜 0
 const upDown = (v: number | null | undefined) =>
-  v == null ? "text-muted-foreground/60" : v > 0 ? "text-danger" : v < 0 ? "text-success" : "text-muted-foreground";
+  v == null ? "text-muted-foreground" : v > 0 ? "text-danger" : v < 0 ? "text-success" : "text-muted-foreground";
 // 涨跌幅(已经是百分数):实现统一在 lib/pct.ts;这里保留默认 1 位的本页习惯
 const pctText = (v: number | null | undefined, digits = 1) => pctValue(v, digits);
 
@@ -443,17 +439,9 @@ function PanelShell({ meta, refreshing, staleNote, err, onRefresh, hint, childre
           )}
           {staleNote && <span className="text-[11px] text-warning">{staleNote}</span>}
         </span>
-        <button onClick={onRefresh} disabled={refreshing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
-          {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {refreshing ? "抓取中…" : "刷新"}
-        </button>
+        <RefreshButton onClick={onRefresh} loading={refreshing} busyLabel="抓取中…" />
       </div>
-      {err && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" /> {err}
-        </div>
-      )}
+      {err && <ErrorBanner>{err}</ErrorBanner>}
       {meta && meta.errors.length > 0 && (
         <div className="mb-3 rounded-lg border border-warning/30 bg-warning/5 p-3 text-xs text-warning">
           <p className="mb-1 font-medium">本轮有部分取数失败（对应位置显示失败原因或上一次的数据）：</p>
@@ -477,7 +465,7 @@ function GuardBox({ guard, extra }: { guard: string; extra?: string }) {
         <Info className="h-3.5 w-3.5 text-primary" /> 怎么读这组数
       </div>
       <p className="text-[11px] leading-relaxed text-muted-foreground">{guard}</p>
-      {extra && <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/70">{extra}</p>}
+      {extra && <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{extra}</p>}
     </div>
   );
 }
@@ -518,11 +506,11 @@ function TwRevenuePanel() {
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="12 家台系锚点公司的法定月营收（FinMind 零鉴权公开接口）">
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">
           正在取数…（12 家锚点逐家取，第一次打开约 10 秒）
         </div>
       ) : cs.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">这一期没有取到任何公司的月营收。</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">这一期没有取到任何公司的月营收。</p>
       ) : (
         <>
           {data?.differential && (
@@ -531,7 +519,7 @@ function TwRevenuePanel() {
             </div>
           )}
           <EChart option={option} height={Math.max(220, cs.length * 26)} />
-          <p className="mt-1 text-center text-[11px] text-muted-foreground/60">各锚点当月营收同比（%）；按链上环节排列，单看一家不能归因整条链</p>
+          <p className="mt-1 text-center text-[11px] text-muted-foreground">各锚点当月营收同比（%）；按链上环节排列，单看一家不能归因整条链</p>
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-xs">
@@ -552,7 +540,7 @@ function TwRevenuePanel() {
                   const short = c.name.split("·")[0] ?? c.name;
                   return (
                     <tr key={c.ticker} className="border-b border-border/30 last:border-0">
-                      <td className="py-1.5 pr-2 font-mono">{short}<span className="ml-1 text-muted-foreground/60">{c.ticker}</span></td>
+                      <td className="py-1.5 pr-2 font-mono">{short}<span className="ml-1 text-muted-foreground">{c.ticker}</span></td>
                       <td className="py-1.5 pr-2 text-muted-foreground">{role}</td>
                       <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{c.revenue_yi == null ? "—" : c.revenue_yi.toLocaleString("zh-CN")} 亿</td>
                       <td className={cn("py-1.5 pr-2 text-right font-mono tabular-nums", upDown(c.mom_pct))}>{pctText(c.mom_pct)}</td>
@@ -565,7 +553,7 @@ function TwRevenuePanel() {
               </tbody>
             </table>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground/60">
+          <p className="mt-1 text-[11px] text-muted-foreground">
             月营收单位：亿新台币（TWD）。每月 10 日前披露，滞后约 10 天；「累计同比」= 年初至今累计对去年同期的变化。
           </p>
           <GuardBox guard={data?.guard ?? ""} extra="台光×金像电的差分读法在表上方；四个材料 / 器件锚点（台光 / 金像电 / 台燿 / 联亚）体量小，看方向不看绝对值。" />
@@ -607,9 +595,9 @@ function DramPanel() {
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="TrendForce 公开现货页（官方）；走势线来自社区转录仓">
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">正在取数…</div>
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">正在取数…</div>
       ) : items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">这一期没有取到任何现货读数。</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">这一期没有取到任何现货读数。</p>
       ) : (
         <>
           <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
@@ -645,14 +633,14 @@ function DramPanel() {
               </tbody>
             </table>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground/60">
+          <p className="mt-1 text-[11px] text-muted-foreground">
             单位：美元/颗（DRAM 颗粒 / NAND 晶圆）。「较上一时段」= 官方页 Session Change 列（相对上一交易时段，基点日期官方不给）；约 7 / 30 日只有退回社区转录序列时才有。
           </p>
           {(data?.trend?.length ?? 0) > 0 && (
             <div className="mt-4">
               <p className="mb-1 text-xs font-semibold">走势线（社区转录的 DRAMeXchange 日序列）</p>
               <EChart option={trendOption} height={230} />
-              <p className="mt-1 text-[11px] text-muted-foreground/60">
+              <p className="mt-1 text-[11px] text-muted-foreground">
                 这条线来自社区仓转录，不是上面官方表的同一经手方 —— 两边只在同口径时可比，官方表可用时以官方为准。
               </p>
             </div>
@@ -673,10 +661,19 @@ function CommodityPanel() {
   return (
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="上期所官方逐日行情（主力合约收盘；零鉴权）">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] px-3 py-2 text-xs">
+            <span className="flex items-center gap-1.5 text-foreground">
+              <Pickaxe className="h-3.5 w-3.5 text-primary" />
+              想按成本曲线与研究框架系统梳理铜、铝、碳酸锂与稀土？
+            </span>
+            <Link to="/sectors/resources" className="font-medium text-primary hover:underline">
+              打开「有色与关键资源」专题板块 →
+            </Link>
+          </div>
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">正在取数…</div>
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">正在取数…</div>
       ) : items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">这一期没有取到任何品种。</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">这一期没有取到任何品种。</p>
       ) : (
         <>
           <div className="overflow-x-auto">
@@ -695,9 +692,9 @@ function CommodityPanel() {
               <tbody>
                 {items.map((it) => (
                   <tr key={it.symbol} className="border-b border-border/30 last:border-0">
-                    <td className="py-1.5 pr-2 font-mono">{it.name}<span className="ml-1 text-muted-foreground/60">{it.symbol}</span></td>
+                    <td className="py-1.5 pr-2 font-mono">{it.name}<span className="ml-1 text-muted-foreground">{it.symbol}</span></td>
                     <td className="py-1.5 pr-2 text-muted-foreground">{it.use}</td>
-                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{it.price == null ? "—" : it.price.toLocaleString("zh-CN")}<span className="ml-1 text-muted-foreground/60">{it.unit}</span></td>
+                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{it.price == null ? "—" : it.price.toLocaleString("zh-CN")}<span className="ml-1 text-muted-foreground">{it.unit}</span></td>
                     <td className={cn("py-1.5 pr-2 text-right font-mono tabular-nums", upDown(it.chg1_pct))}>{pctText(it.chg1_pct, 2)}</td>
                     <td className={cn("py-1.5 pr-2 text-right font-mono tabular-nums", upDown(it.chg7_pct))}>{pctText(it.chg7_pct, 2)}</td>
                     <td className={cn("py-1.5 pr-2 text-right font-mono tabular-nums", upDown(it.chg30_pct))}>{pctText(it.chg30_pct, 2)}</td>
@@ -707,7 +704,7 @@ function CommodityPanel() {
               </tbody>
             </table>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground/60">
+          <p className="mt-1 text-[11px] text-muted-foreground">
             主力合约 = 当日持仓量最大的合约（不是连续合约，换月那天序列会跳一次）。工业硅（广期所）本部署拿不到，缺这一项会显示在上方失败清单里。
           </p>
           <GuardBox guard={data?.guard ?? ""} />
@@ -727,9 +724,9 @@ function FreightPanel() {
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="上海航运交易所公开接口（境内源，经数据层中继取数）">
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">正在取数…（经中继到境内取，约 5 秒）</div>
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">正在取数…（经中继到境内取，约 5 秒）</div>
       ) : items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">这一期没有取到任何运价指数。</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">这一期没有取到任何运价指数。</p>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -751,7 +748,7 @@ function FreightPanel() {
               </div>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-muted-foreground/60">
+          <p className="mt-2 text-[11px] text-muted-foreground">
             SCFI / CCFI 是综合指数（周频，每周五发布）；SCFIS 是结算运价指数（每周一发布，欧洲 / 美西两条是集运指数期货的结算标的）。“上一期”可能隔着一周甚至一个长假，涨跌按实际间隔读。
           </p>
           <GuardBox guard={data?.guard ?? ""} />
@@ -775,9 +772,9 @@ function HiringPanel() {
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="锚点公司官方 ATS 公开 job board（Greenhouse / Ashby，零鉴权）">
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">正在取数…</div>
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">正在取数…</div>
       ) : items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">
+        <p className="py-6 text-center text-sm text-muted-foreground">
           这一期没有可用锚点（未接入 ≠ 零岗位）{data?.warnings?.length ? `：${data.warnings[0]}` : ""}
         </p>
       ) : (
@@ -812,7 +809,7 @@ function HiringPanel() {
             ))}
           </div>
           {data?.warnings?.length ? (
-            <ul className="mt-3 space-y-0.5 text-[11px] text-muted-foreground/70">
+            <ul className="mt-3 space-y-0.5 text-[11px] text-muted-foreground">
               {data.warnings.map((w, i) => <li key={i}>· {w}</li>)}
             </ul>
           ) : null}
@@ -864,9 +861,9 @@ function PreannouncePanel() {
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="东财数据中心:公司业绩预告公告的聚合(零鉴权)">
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">正在取数…</div>
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">正在取数…</div>
       ) : !data || data.companies == null ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">这一期没有取到业绩预告统计。</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">这一期没有取到业绩预告统计。</p>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -923,7 +920,7 @@ function PreannouncePanel() {
                     <tbody>
                       {list.map((r) => (
                         <tr key={`${title}-${r.code}`} className="border-b border-border/30 last:border-0">
-                          <td className="py-1.5 pr-2">{r.name}<span className="ml-1 font-mono text-muted-foreground/60">{r.code}</span></td>
+                          <td className="py-1.5 pr-2">{r.name}<span className="ml-1 font-mono text-muted-foreground">{r.code}</span></td>
                           <td className={cn("py-1.5 pr-2 text-right font-mono tabular-nums", upDown(r.amp_lower))}>{pctText(r.amp_lower, 1)}</td>
                           <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-muted-foreground">{fmtAmt(r.amt_lower)}~{fmtAmt(r.amt_upper)}</td>
                           <td className="py-1.5 text-right text-muted-foreground">{r.type} · <span className="font-mono">{r.notice}</span></td>
@@ -937,7 +934,7 @@ function PreannouncePanel() {
           </div>
 
           {data.notes.length > 0 && (
-            <ul className="mt-3 space-y-0.5 text-[11px] text-muted-foreground/70">
+            <ul className="mt-3 space-y-0.5 text-[11px] text-muted-foreground">
               {data.notes.map((w, i) => <li key={i}>· {w}</li>)}
             </ul>
           )}
@@ -958,11 +955,11 @@ function ValuationPanel() {
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="东财数据中心:127 个行业板块的整体法估值(零鉴权)">
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">
           正在取数…（当前 / 一个月前 / 一年前三个时点，约 10 秒）
         </div>
       ) : items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">这一期没有取到板块估值。</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">这一期没有取到板块估值。</p>
       ) : (
         <>
           <p className="mb-2 text-[11px] text-muted-foreground">
@@ -985,18 +982,18 @@ function ValuationPanel() {
               <tbody>
                 {items.map((b) => (
                   <tr key={b.code} className="border-b border-border/30 last:border-0">
-                    <td className="py-1.5 pr-2">{b.name}<span className="ml-1 font-mono text-muted-foreground/60">{b.code}</span></td>
+                    <td className="py-1.5 pr-2">{b.name}<span className="ml-1 font-mono text-muted-foreground">{b.code}</span></td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{b.pe_ttm == null ? "—" : b.pe_ttm.toFixed(1)}</td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-muted-foreground">{b.pe_1m == null ? "—" : b.pe_1m.toFixed(1)}</td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-muted-foreground">
                       {b.pe_1y == null ? "—" : b.pe_1y.toFixed(1)}
-                      {b.pe_1y_date && <span className="ml-1 text-[10px] text-muted-foreground/60">{b.pe_1y_date}</span>}
+                      {b.pe_1y_date && <span className="ml-1 text-[10px] text-muted-foreground">{b.pe_1y_date}</span>}
                     </td>
                     <td className={cn("py-1.5 pr-2 text-right font-mono tabular-nums", upDown(b.pe_chg_1y_pct))}>{pctText(b.pe_chg_1y_pct, 1)}</td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{b.pb_mrq == null ? "—" : b.pb_mrq.toFixed(2)}</td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums">
                       {b.loss_count == null ? "—" : b.loss_count}
-                      {b.loss_pct != null && <span className="ml-1 text-muted-foreground/70">({b.loss_pct}%)</span>}
+                      {b.loss_pct != null && <span className="ml-1 text-muted-foreground">({b.loss_pct}%)</span>}
                     </td>
                     <td className="py-1.5 text-right font-mono tabular-nums text-muted-foreground">{b.companies ?? "—"}</td>
                   </tr>
@@ -1005,7 +1002,7 @@ function ValuationPanel() {
             </table>
           </div>
           {data?.notes?.length ? (
-            <ul className="mt-2 space-y-0.5 text-[11px] text-muted-foreground/70">
+            <ul className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
               {data.notes.map((w, i) => <li key={i}>· {w}</li>)}
             </ul>
           ) : null}
@@ -1062,12 +1059,21 @@ function ChainFuturesPanel() {
   return (
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="同花顺官方数据 API:主连目录 + 品种日持仓 + 现货基准基差(含近 180 天走势)+ 历史仓单(经境内中继取数)">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] px-3 py-2 text-xs">
+            <span className="flex items-center gap-1.5 text-foreground">
+              <Pickaxe className="h-3.5 w-3.5 text-primary" />
+              想按成本曲线与研究框架系统梳理铜、铝、碳酸锂与稀土？
+            </span>
+            <Link to="/sectors/resources" className="font-medium text-primary hover:underline">
+              打开「有色与关键资源」专题板块 →
+            </Link>
+          </div>
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">
           正在取数…（10 个品种 × 仓单 + 基差走势，约 30 秒）
         </div>
       ) : items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">
+        <p className="py-6 text-center text-sm text-muted-foreground">
           这一期没有取到品种读数{data?.errors?.length ? `：${data.errors[0]}` : ""}
         </p>
       ) : (
@@ -1102,17 +1108,17 @@ function ChainFuturesPanel() {
                       if (!it) return null;
                       return (
                         <tr key={code} className="border-b border-border/30 last:border-0">
-                          <td className="py-1.5 pr-2 font-mono">{it.name}<span className="ml-1 text-muted-foreground/60">{it.code}</span></td>
+                          <td className="py-1.5 pr-2 font-mono">{it.name}<span className="ml-1 text-muted-foreground">{it.code}</span></td>
                           <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{fmtQty(it.main_close)}</td>
                           <td className={cn("py-1.5 pr-2 text-right font-mono tabular-nums", upDown(it.change_pct))}>{pctText(it.change_pct, 2)}</td>
                           <td className="py-1.5 pr-2 text-right font-mono tabular-nums">
                             {fmtQty(it.spot_price)}
-                            {it.spot_site && <span className="ml-1 text-[10px] text-muted-foreground/70">{it.spot_site}</span>}
+                            {it.spot_site && <span className="ml-1 text-[10px] text-muted-foreground">{it.spot_site}</span>}
                           </td>
                           <td className={cn("py-1.5 pr-2 text-right font-mono tabular-nums", upDown(it.basis_rate))}>
                             {pctText(it.basis_rate, 2)}
                             {it.basis_rate_vs_history != null && Math.abs(it.basis_rate_vs_history) > 0.5 && (
-                              <span className="ml-1 text-[10px] text-muted-foreground/70" title={`走势图(另一现货基准序列)末点为 ${(it.basis_rate! - it.basis_rate_vs_history).toFixed(2)}%`}>※</span>
+                              <span className="ml-1 text-[10px] text-muted-foreground" title={`走势图(另一现货基准序列)末点为 ${(it.basis_rate! - it.basis_rate_vs_history).toFixed(2)}%`}>※</span>
                             )}
                           </td>
                           <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{fmtQty(it.receipt_amount)}</td>
@@ -1128,7 +1134,7 @@ function ChainFuturesPanel() {
               </tbody>
             </table>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground/60">
+          <p className="mt-1 text-[11px] text-muted-foreground">
             价格与基差单位：元/吨；仓单单位：吨（交易所注册仓单，可交割库存）；净持仓单位：手（多 − 空，两侧不等 ⇒ 不是全市场持仓总量）；
             资金流单位：元（表内折算成亿元，同花顺官方**当日资金流**口径）—— 它是**单品种**的钱，不是全市场资金流，别跨品种比大小。
           </p>
@@ -1165,13 +1171,13 @@ function ChainFuturesPanel() {
                   ))}
                 </tbody>
               </table>
-              <p className="mt-1 text-[11px] text-muted-foreground/60">
+              <p className="mt-1 text-[11px] text-muted-foreground">
                 席位 = 期货公司会员（同花顺口径）；每行是净持仓最多 / 最少的三家，**只看多空结构与变化，不做跨品种数值比较**。
               </p>
             </div>
           )}
           {data?.notes?.length ? (
-            <ul className="mt-2 space-y-0.5 text-[11px] text-muted-foreground/70">
+            <ul className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
               {data.notes.map((w, i) => <li key={i}>· {w}</li>)}
             </ul>
           ) : null}
@@ -1240,9 +1246,9 @@ function MacroPanel() {
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="东财数据中心转发国家统计局口径:PMI / PPI / CPI / GDP(近 24 期)">
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">正在取数…（4 张表，约 8 秒）</div>
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">正在取数…（4 张表，约 8 秒）</div>
       ) : cards.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">这一期没有取到宏观读数。</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">这一期没有取到宏观读数。</p>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1283,9 +1289,9 @@ function SurveyPanel() {
     <PanelShell meta={data} refreshing={refreshing} staleNote={staleNote} err={err} onRefresh={refresh}
       hint="东财数据中心:机构调研纪要公告(近一天,小页分页)">
       {loading && !data ? (
-        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">正在取数…（约 10 秒）</div>
+        <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">正在取数…（约 10 秒）</div>
       ) : data?.records == null || data.records === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground/60">窗口内没有调研记录（不是故障：当天还没披露）。</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">窗口内没有调研记录（不是故障：当天还没披露）。</p>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -1321,7 +1327,7 @@ function SurveyPanel() {
               <tbody>
                 {top.map((t) => (
                   <tr key={t.code} className="border-b border-border/30 last:border-0">
-                    <td className="py-1.5 pr-2">{t.name}<span className="ml-1 font-mono text-muted-foreground/60">{t.code}</span></td>
+                    <td className="py-1.5 pr-2">{t.name}<span className="ml-1 font-mono text-muted-foreground">{t.code}</span></td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{t.records ?? "—"}</td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums">{t.orgs ?? "—"}</td>
                     <td className="py-1.5 text-right font-mono text-muted-foreground">{t.first}{t.last && t.last !== t.first ? `~${t.last}` : ""}</td>
@@ -1405,7 +1411,7 @@ export function IwencaiPanel() {
         <input value={text} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") void run(false); }}
           placeholder={mode === "query" ? "一句话问数据,如:创业板指最新市盈率" : "一句话搜内容,如:存储涨价"}
-          className="min-w-[15rem] flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none placeholder:text-muted-foreground/50 focus:border-primary/50" />
+          className="min-w-[15rem] flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus:border-primary/50" />
         <button onClick={() => void run(false)} disabled={busy || !text.trim()}
           className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
@@ -1418,7 +1424,7 @@ export function IwencaiPanel() {
         </button>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground/70">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
         <span>试试:</span>
         {IWENCAI_EXAMPLES.map((ex) => (
           <button key={ex.text} onClick={() => { setMode(ex.mode); setText(ex.text); }} disabled={busy}
@@ -1443,7 +1449,7 @@ export function IwencaiPanel() {
       )}
 
       {!d && !netErr && (
-        <p className="mt-4 rounded-lg border border-dashed border-border/70 p-6 text-center text-sm text-muted-foreground/70">
+        <p className="mt-4 rounded-lg border border-dashed border-border/70 p-6 text-center text-sm text-muted-foreground">
           输入一句话后点「查询」—— 打开这个栏目不会自动取数(官方额度约 100 次/日,按需查询;同一查询 1 小时内不重复消耗)。
         </p>
       )}
@@ -1471,7 +1477,7 @@ export function IwencaiPanel() {
           </div>
 
           {mode === "query" && qd && (qd.rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground/60">这次问句没有返回行 —— 换个问法或问得更具体(问财只回答你问的那句话)。</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">这次问句没有返回行 —— 换个问法或问得更具体(问财只回答你问的那句话)。</p>
           ) : (
             <>
               <div className="overflow-x-auto">
@@ -1497,18 +1503,18 @@ export function IwencaiPanel() {
                   </tbody>
                 </table>
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground/60">上游共 {qd.count} 行;这里展示前 {qd.rows.length} 行。列随问法变,以本次返回的列为准。</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">上游共 {qd.count} 行;这里展示前 {qd.rows.length} 行。列随问法变,以本次返回的列为准。</p>
             </>
           ))}
 
           {mode !== "query" && sd && (sd.items.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground/60">这个问句没有搜到内容 —— 换个说法或更具体的词。</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">这个问句没有搜到内容 —— 换个说法或更具体的词。</p>
           ) : (
             <ul>
               {sd.items.map((h, i) => (
                 <li key={`${h.title}-${i}`} className="border-b border-border/30 py-2 last:border-0">
                   <div className="flex items-start gap-3">
-                    <span className="w-[4.5rem] shrink-0 pt-0.5 text-[11px] tabular-nums text-muted-foreground/70">{h.date || "—"}</span>
+                    <span className="w-[4.5rem] shrink-0 pt-0.5 text-[11px] tabular-nums text-muted-foreground">{h.date || "—"}</span>
                     <div className="min-w-0 flex-1">
                       {h.url ? (
                         <a href={h.url} target="_blank" rel="noreferrer" className="group inline-flex items-start gap-1 text-sm hover:text-primary">
@@ -1520,7 +1526,7 @@ export function IwencaiPanel() {
                       )}
                       {h.summary && <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground/80">{h.summary}</p>}
                     </div>
-                    <div className="w-32 shrink-0 text-right text-[11px] text-muted-foreground/70">
+                    <div className="w-32 shrink-0 text-right text-[11px] text-muted-foreground">
                       {h.org && <div className="truncate" title={h.org}>{h.org}</div>}
                       {h.score !== null && <div className="tabular-nums">相关度 {typeof h.score === "number" ? h.score.toFixed(2) : h.score}</div>}
                     </div>
@@ -1530,7 +1536,7 @@ export function IwencaiPanel() {
             </ul>
           ))}
           {mode !== "query" && sd && sd.items.length > 0 && (
-            <p className="mt-1 text-[11px] text-muted-foreground/60">上游共 {sd.count} 条;展示前 {sd.items.length} 条(相关度是上游给的排序分,不是投资含义)。</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">上游共 {sd.count} 条;展示前 {sd.items.length} 条(相关度是上游给的排序分,不是投资含义)。</p>
           )}
         </div>
       )}
@@ -1562,14 +1568,14 @@ export function Signals() {
       <div className="mb-4 space-y-2">
         {TAB_GROUPS.map((group) => (
           <div key={group} className="flex flex-wrap items-center gap-2">
-            <span className="w-[7.5rem] shrink-0 text-[11px] text-muted-foreground/70">{group}</span>
-            {TABS.filter((t) => t.group === group).map(({ key, label, icon: Icon }) => (
-              <button key={key} onClick={() => navigate(`/signals/${key}`)} aria-pressed={tab === key}
-                className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-colors",
-                  tab === key ? "bg-primary/15 font-medium text-primary shadow-glow" : "text-muted-foreground hover:bg-muted/50")}>
-                <Icon className="h-4 w-4" /> {label}
-              </button>
-            ))}
+            <span className="w-[7.5rem] shrink-0 text-[11px] text-muted-foreground">{group}</span>
+            <PageTabs
+              label={group}
+              className="mb-0"
+              value={tab}
+              onChange={(key) => navigate(`/signals/${key}`)}
+              options={TABS.filter((t) => t.group === group).map(({ key, label, icon }) => ({ key, label, icon }))}
+            />
           </div>
         ))}
       </div>
@@ -1577,7 +1583,7 @@ export function Signals() {
       <GlassCard glow>
         <div className="mb-3 flex items-center gap-2">
           <cur.icon className="h-5 w-5 text-primary" />
-          <h3 className="font-semibold">{cur.label}</h3>
+          <h2 className="font-semibold">{cur.label}</h2>
           <span className="text-xs text-muted-foreground">{cur.desc}</span>
         </div>
         {cur.key === "gpu-rent" && <GpuRentPanel />}
@@ -1594,7 +1600,7 @@ export function Signals() {
         {cur.key === "iwencai" && <IwencaiPanel />}
       </GlassCard>
 
-      <p className="mt-3 text-[11px] text-muted-foreground/60">
+      <p className="mt-3 text-[11px] text-muted-foreground">
         只呈现公开接口的事实读数、不产出「过剩 / 短缺」的判断、不构成任何建议 —— 每个小栏目对应一个零鉴权端点，
         口径与读法护栏随数字同屏；怎么解读，交给你自己接入的 AI。
       </p>

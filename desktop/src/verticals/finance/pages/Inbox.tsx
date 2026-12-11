@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Bell, BellOff, CheckCheck, Clock, Inbox as InboxIcon, Play, Plus, Send, Trash2 } from "lucide-react";
+import { Bell, BellOff, CheckCheck, Clock, Inbox as InboxIcon, Lock, Play, Plus, Send, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { TripwirePanel } from "@/components/TripwirePanel";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { backend, ApiError } from "@/lib/backend";
 import { NOTIFY_CHANGED, WEBHOOK_KINDS, formatInboxTime, jobStatusLabel, type NotifyJob, type NotifyOverview, type WebhookKind } from "@/lib/notify";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { cn } from "@/lib/utils";
 import { OwnerDataNotice } from "@/components/ui/OwnerDataNotice";
+import { isSignedInRole, useAuth } from "../lib/auth";
 
 const INPUT = "rounded-lg border border-border bg-background/60 px-3 py-2 text-sm";
 const BTN = "inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50";
@@ -88,6 +93,7 @@ function AddWebhook({ onAdd }: { onAdd: (b: { kind: WebhookKind; url: string; se
 }
 
 export function Inbox() {
+  const auth = useAuth();
   const [data, setData] = useState<NotifyOverview | null>(null);
   // 读取失败和操作失败分开记:操作失败后会自动重读一次,重读成功不能把操作失败的原因冲掉(第四轮审计 C7)
   const [loadError, setLoadError] = useState("");
@@ -95,6 +101,8 @@ export function Inbox() {
   const error = actError || loadError;
   const [busy, setBusy] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<Record<string, string>>({});
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmHook, setConfirmHook] = useState<{ id: string; label: string } | null>(null);
 
   const load = useCallback(async () => {
     try { setData(await backend.notify()); setLoadError(""); } catch (e) { setLoadError(errText(e)); }
@@ -140,10 +148,14 @@ export function Inbox() {
   return <div>
     <PageHeader title="提醒"
       subtitle="交易日收盘后自动整理「收盘摘要」和「自选变化」放进这里,也可以推到系统通知或飞书 / 企业微信 / 钉钉群。只列事实,不给买卖建议。"
-      actions={inbox && inbox.total > 0 && <>
-        <button type="button" onClick={() => void act("read", "inbox/read", { all: true })} disabled={!inbox.unread || busy !== null} className={BTN}><CheckCheck className="h-3.5 w-3.5" />全部标为已读</button>
-        <button type="button" onClick={() => { if (confirm("清空收件箱?")) void act("clear", "inbox/clear", {}); }} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" />清空</button>
-      </>} />
+      actions={inbox && inbox.total > 0
+        ? (isSignedInRole(auth.role)
+          ? <>
+              <button type="button" onClick={() => void act("read", "inbox/read", { all: true })} disabled={!inbox.unread || busy !== null} className={BTN}><CheckCheck className="h-3.5 w-3.5" />全部标为已读</button>
+              <button type="button" onClick={() => setConfirmClear(true)} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" />清空</button>
+            </>
+          : <Link to="/login" className={BTN}><Lock className="h-3.5 w-3.5" />访客只读 · 登录后管理收件箱</Link>)
+        : null} />
 
       {/* 公开部署没有登录:自选/持仓/研报/记录/提醒都是部署者的台账,如实标注(2026-10-16 负责人决策:维持公开) */}
       <OwnerDataNotice what="提醒与收件箱" />
@@ -153,22 +165,26 @@ export function Inbox() {
       {sched?.gate_note && <p>{sched.gate_note}</p>}
       {sched && !sched.running && <p className="text-warning">后台的定时任务现在没有启动(可能设置了 VRA_SCHEDULER=off),下面的任务不会按点运行,只能手动运行。</p>}
       {sched?.gate?.status === "unavailable" && <p className="text-warning">今天({sched.gate.day})还没判断出该不该运行:{sched.gate.reason}</p>}
-      <p>推送里的链接是 {sched?.ui_base ?? "本机地址"},只在运行本程序的电脑上能打开。</p>
+      {(() => {
+        const base = sched?.ui_base ?? "";
+        const local = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|$)/.test(base);
+        return <p>推送里的链接是 {base || "未配置地址"}{base ? (local ? "，只在运行本程序的电脑上能打开。" : "，可直接在浏览器打开。") : "。"}</p>;
+      })()}
     </div>
 
-    {error && <p role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs text-destructive">{error}</p>}
+    {error && <ErrorBanner onRetry={() => void load()}>{error}</ErrorBanner>}
     {!data && !error && <p role="status" className="text-sm text-muted-foreground">正在读取…</p>}
 
     {data && <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
       <Section title={`收件箱${inbox!.unread ? ` · ${inbox!.unread} 条未读` : ""}`} icon={<InboxIcon className="h-4 w-4 text-primary" />}>
         {inbox!.items.length === 0
-          ? <p className="py-8 text-center text-sm text-muted-foreground">还没有消息。到点运行后会出现在这里;也可以在右边点「立即运行」先看一眼。</p>
+          ? <EmptyState icon={InboxIcon}>还没有消息。到点运行后会出现在这里;也可以在右边点「立即运行」先看一眼。</EmptyState>
           : <ul className="space-y-2">
             {inbox!.items.map((x) => <li key={x.id} className={cn("rounded-xl border p-3", x.read ? "border-border/50" : "border-primary/40 bg-primary/[0.04]", x.kind === "notice" && "border-warning/40")}>
               <div className="flex flex-wrap items-center gap-2">
-                {!x.read && <span aria-label="未读" className="h-2 w-2 rounded-full bg-primary" />}
+                {!x.read && <span role="img" aria-label="未读" className="h-2 w-2 rounded-full bg-primary" />}
                 <span className="text-sm font-medium">{x.title}</span>
-                <span className="font-mono text-[11px] text-muted-foreground/70">{formatInboxTime(x.at)}</span>
+                <span className="font-mono text-[11px] text-muted-foreground">{formatInboxTime(x.at)}</span>
                 <span className="ml-auto flex items-center gap-2">
                   {x.link && <Link to={x.link} onClick={() => { if (!x.read) void act(`read:${x.id}`, "inbox/read", { ids: [x.id] }); }} className="text-xs text-primary hover:underline">打开</Link>}
                   {!x.read && <button type="button" onClick={() => void act(`read:${x.id}`, "inbox/read", { ids: [x.id] })} className="text-xs text-muted-foreground hover:text-foreground">标为已读</button>}
@@ -191,14 +207,14 @@ export function Inbox() {
         </Section>
 
         <Section title="推送渠道" icon={<Send className="h-4 w-4 text-primary" />}>
-          <p className="mb-3 text-xs leading-5 text-muted-foreground">不开任何渠道也没关系,消息照样进收件箱。推送内容和收件箱里一样,外加一个本机链接。</p>
+          <p className="mb-3 text-xs leading-5 text-muted-foreground">不开任何渠道也没关系,消息照样进收件箱。推送内容和收件箱里一样,外加一个工作台链接。</p>
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 p-3">
               <Switch on={s!.system} label="系统通知" disabled={!s!.system_supported} onChange={(v) => void act("system", "settings", { system: v })} />
               <span className="text-sm">系统通知</span>
               <button type="button" onClick={() => void test("system")} disabled={!s!.system_supported || busy !== null} className={cn(BTN, "ml-auto")}><Send className="h-3.5 w-3.5" />发送测试</button>
               <p className="w-full text-[11px] leading-5 text-muted-foreground">
-                {s!.system_supported ? "macOS 第一次使用时,如果没弹出来,到「系统设置 → 通知」里允许「脚本编辑器」。" : "系统通知目前只支持 macOS 和 Linux;Windows 请用群机器人推送。"}
+                {s!.system_supported ? "macOS 第一次使用时,如果没弹出来,到「系统设置 → 通知」里允许「脚本编辑器」。" : "当前服务端没有可用的桌面通知环境（远端 Linux 服务器常见）；请改用收件箱或群机器人。"}
                 {testResult.system && <span className="ml-1 text-foreground">{testResult.system}</span>}
               </p>
             </div>
@@ -208,7 +224,7 @@ export function Inbox() {
               <span className="text-[11px] text-muted-foreground">{h.kind_label} · <span className="font-mono">{h.url}</span>{h.signed ? " · 已签名" : ""}</span>
               <span className="ml-auto flex gap-2">
                 <button type="button" onClick={() => void test(h.id)} disabled={busy !== null} className={BTN}><Send className="h-3.5 w-3.5" />发送测试</button>
-                <button type="button" aria-label={`删除${h.label || h.kind_label}`} onClick={() => { if (confirm(`删除「${h.label || h.kind_label}」?`)) void act(`hook:${h.id}`, "webhooks/remove", { id: h.id }); }} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" /></button>
+                <button type="button" aria-label={`删除${h.label || h.kind_label}`} onClick={() => setConfirmHook({ id: h.id, label: h.label || h.kind_label })} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" /></button>
               </span>
               {testResult[h.id] && <p className="w-full text-[11px] text-foreground">{testResult[h.id]}</p>}
             </div>)}
@@ -231,5 +247,30 @@ export function Inbox() {
         </Section>
       </div>
     </div>}
+
+    <TripwirePanel className="mb-4" />
+
+    <ConfirmDialog
+      open={confirmClear}
+      title="清空收件箱？"
+      description="所有提醒消息都会被删除，不可恢复。"
+      confirmLabel="清空"
+      busy={busy === "clear"}
+      onCancel={() => { if (busy !== "clear") setConfirmClear(false); }}
+      onConfirm={() => { void act("clear", "inbox/clear", {}).then((ok) => { if (ok) setConfirmClear(false); }); }}
+    />
+    <ConfirmDialog
+      open={!!confirmHook}
+      title="删除这个推送渠道？"
+      description={confirmHook ? `「${confirmHook.label}」删除后不再向它推送，消息仍会进收件箱。` : null}
+      confirmLabel="删除"
+      busy={!!confirmHook && busy === `hook:${confirmHook.id}`}
+      onCancel={() => { if (!busy) setConfirmHook(null); }}
+      onConfirm={() => {
+        const h = confirmHook;
+        if (!h) return;
+        void act(`hook:${h.id}`, "webhooks/remove", { id: h.id }).then((ok) => { if (ok) setConfirmHook(null); });
+      }}
+    />
   </div>;
 }

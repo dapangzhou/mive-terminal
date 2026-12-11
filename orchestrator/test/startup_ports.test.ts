@@ -134,9 +134,9 @@ test("换访问链接(strictApi):API 端口被占也直接报错,不换——旧
 
 test("默认页面端口上已经开着一个本产品:提示直接打开它,不起第二个;远程模式不探(要口令)", async () => {
   let asked = 0;
-  const running = async (port: number) => { asked += 1; return `http://127.0.0.1:${port} 上已经有一个 Vibe Research 在运行`; };
+  const running = async (port: number) => { asked += 1; return `http://127.0.0.1:${port} 上已经有一个 Mive Terminal 在运行`; };
   await assert.rejects(chooseStartupPorts(local, { probe: states({ 5930: "busy", 8765: "busy" }), alreadyRunning: running }),
-    /5930 上已经有一个 Vibe Research 在运行/);
+    /5930 上已经有一个 Mive Terminal 在运行/);
   assert.equal(asked, 1);
   // 被系统保留不可能是本产品,不用探
   await chooseStartupPorts(local, { probe: states({ 5930: "reserved" }), alreadyRunning: running });
@@ -148,9 +148,9 @@ test("默认页面端口上已经开着一个本产品:提示直接打开它,不
 
 test("上次换过端口的本产品还开着(在紧挨着的那段上):同样认出来,不起第二个;远处的段不探", async () => {
   const asked: number[] = [];
-  const at5932 = async (port: number) => { asked.push(port); return port === 5932 ? `http://127.0.0.1:${port} 上已经有一个 Vibe Research 在运行` : null; };
+  const at5932 = async (port: number) => { asked.push(port); return port === 5932 ? `http://127.0.0.1:${port} 上已经有一个 Mive Terminal 在运行` : null; };
   await assert.rejects(chooseStartupPorts(local, { probe: states({ 5930: "busy", 5931: "busy", 5932: "busy" }), alreadyRunning: at5932 }),
-    /5932 上已经有一个 Vibe Research 在运行/);
+    /5932 上已经有一个 Mive Terminal 在运行/);
   assert.deepEqual(asked, [5930, 5931, 5932]);
   // 远处那段被占的端口不当成本产品去探(太多、也不会是上次换到的近处端口)
   asked.length = 0;
@@ -188,7 +188,7 @@ test("真实场景:默认端口被别的程序占着,换一个;是本产品在�
   const fakePort = await listen(fake);
   try {
     const { productAlreadyRunning } = await import("../src/startup_ports.ts");
-    assert.match(String(await productAlreadyRunning(fakePort)), new RegExp(`http://127\\.0\\.0\\.1:${fakePort} 上已经有一个 Vibe Research 在运行`));
+    assert.match(String(await productAlreadyRunning(fakePort)), new RegExp(`http://127\\.0\\.0\\.1:${fakePort} 上已经有一个 Mive Terminal 在运行`));
     const plain = http.createServer((_req, res) => { res.statusCode = 404; res.end(); });
     const plainPort = await listen(plain);
     try { assert.equal(await productAlreadyRunning(plainPort), null, "别的程序不算"); } finally {

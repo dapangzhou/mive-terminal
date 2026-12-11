@@ -5,7 +5,7 @@ import { DeepResearchEngine, DeepExecutionError, type DeepResearchBackend, type 
 import { DeterministicEngine } from "./engines/deterministic_engine.ts";
 import { QuickEngine, type QuickProvider } from "./engines/quick_engine.ts";
 import { assertExecutionMode, defaultLlm, resolveDirectProvider, resolveRuntimeProvider, resolveSelectedRuntime, runtimeSourceFingerprint, RuntimeProviderError, type ExecutionMode, type LlmOverride } from "./runtime_provider.ts";
-import { ServiceError, type ServiceContext } from "./service.ts";
+import { ServiceError, userRoot, type ServiceContext } from "./service.ts";
 import { ProductTaskOperations, ReportTaskMaterials } from "./task_adapters.ts";
 import { TaskRouteError, TaskRouter, type AgentEngineFamily, type RouteDecision, type TaskEvent } from "./task_router.ts";
 
@@ -108,6 +108,7 @@ function agentQuickComplete(ctx: ServiceContext, llm?: LlmOverride): (request: C
       turn = await chatSendCore({
         repoRoot: ctx.repoRoot,
         dataRoot: ctx.dataRoot,
+        sessionRoot: userRoot(ctx),
         python: ctx.python,
         developerInstructions: String(system),
         ...(schema !== undefined ? { outputSchema: schema } : {}),
@@ -152,7 +153,7 @@ export async function runUnifiedTask(ctx: ServiceContext, input: unknown, signal
   if (req.execute !== false && req.expectedRouteFingerprint === undefined) {
     throw new ServiceError("invalid_task_request", "执行任务前必须先路由并带回 expectedRouteFingerprint");
   }
-  const materials = new ReportTaskMaterials(ctx.dataRoot);
+  const materials = new ReportTaskMaterials(userRoot(ctx));
   const operations = new ProductTaskOperations(ctx);
   const router = new TaskRouter({ materials, operations });
   let route: RouteDecision;

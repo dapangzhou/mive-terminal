@@ -450,8 +450,23 @@ async function postWebhook(hook: Webhook, text: string, deps: Deps): Promise<voi
   throw last ?? new PushError("发送失败", false);
 }
 
+function commandAvailable(command: string): boolean {
+  for (const dir of String(process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    try {
+      fs.accessSync(path.join(dir, command), fs.constants.X_OK);
+      return true;
+    } catch { /* keep looking */ }
+  }
+  return false;
+}
+
+/** Linux 只在确有桌面会话与 notify-send 时可用；远端 systemd 服务通常两者都没有。 */
 export function systemSupported(platform: NodeJS.Platform = process.platform): boolean {
-  return platform === "darwin" || platform === "linux";
+  if (platform === "darwin") return commandAvailable("osascript");
+  if (platform !== "linux") return false;
+  const hasSession = Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY || process.env.DBUS_SESSION_BUS_ADDRESS);
+  return hasSession && commandAvailable("notify-send");
 }
 
 /**
@@ -534,7 +549,8 @@ async function deliver(ctx: ServiceContext, job: ScheduledJobDef, messages: Noti
   const hasChannel = settings.system || settings.webhooks.some((h) => h.enabled);
   if (!hasChannel) return "已放进收件箱(没开推送)";
   if (!manual && inQuietHours(settings.quiet, hm)) return "已放进收件箱(静默时段不推送)";
-  const state = loadState(ctx.dataRoot);
+  const nRoot = ctx.userDataRoot ?? ctx.dataRoot;
+  const state = loadState(nRoot);
   const notes: string[] = [];
   const sentKeys: string[] = [];
   let pushedAny = false;
@@ -554,7 +570,7 @@ async function deliver(ctx: ServiceContext, job: ScheduledJobDef, messages: Noti
     notes.push([ok.length ? `已推送到 ${ok.join("、")}` : "", bad.length ? `没推出去 —— ${bad.join(";")}` : ""].filter(Boolean).join(";"));
   }
   if (sentKeys.length && !manual) {
-    await mutateState(ctx.dataRoot, (s) => {
+    await mutateState(nRoot, (s) => {
       for (const k of sentKeys) s.sent[k] = now.toISOString();
       s.pushed[job.id] = now.toISOString();
       for (const [k, t] of Object.entries(s.sent)) if (now.getTime() - Date.parse(t) > 2 * DEDUPE_MS) delete s.sent[k];
@@ -564,13 +580,14 @@ async function deliver(ctx: ServiceContext, job: ScheduledJobDef, messages: Noti
 }
 
 async function runJob(ctx: ServiceContext, def: ScheduleDef, job: ScheduledJobDef, now: Date, manual: boolean, deps: Deps): Promise<JobState> {
-  const key = `${ctx.dataRoot}\0${job.id}`;
+  const nRoot = ctx.userDataRoot ?? ctx.dataRoot;
+  const key = `${nRoot}\0${job.id}`;
   if (running.has(key)) throw new ServiceError("notify_busy", `「${job.label}」正在运行,等它跑完再试`);
   running.add(key);
   const { day, hm } = localClock(now, def.timeZone);
   try {
-    const prev = loadState(ctx.dataRoot).jobs[job.id] ?? {};
-    await mutateState(ctx.dataRoot, (s) => { s.jobs[job.id] = { ...prev, status: "running", note: "正在运行" }; });
+    const prev = loadState(nRoot).jobs[job.id] ?? {};
+    await mutateState(nRoot, (s) => { s.jobs[job.id] = { ...prev, status: "running", note: "正在运行" }; });
     try {
       const r = checkResult(await withTimeout(JOB_TIMEOUT_MS, (signal) => job.run({ ctx, day, now, signal, state: prev.data, manual }), `「${job.label}」`));
       const pushNote = await deliver(ctx, job, r.messages, now, hm, manual, deps);
@@ -581,7 +598,7 @@ async function runJob(ctx: ServiceContext, def: ScheduleDef, job: ScheduledJobDe
         // 手动运行只是看一眼:不改任务记下的进度(看过的公告、提醒过的判据),否则当天定时那次就没东西可推了
         ...(r.state !== undefined && !manual ? { data: r.state } : prev.data !== undefined ? { data: prev.data } : {}),
       };
-      await mutateState(ctx.dataRoot, (s) => { s.jobs[job.id] = next; });
+      await mutateState(nRoot, (s) => { s.jobs[job.id] = next; });
       return next;
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
@@ -592,9 +609,9 @@ async function runJob(ctx: ServiceContext, def: ScheduleDef, job: ScheduledJobDe
         note: manual ? `手动运行失败:${reason}` : giveUp ? `今天试了 ${n} 次都失败:${reason}` : `第 ${n} 次失败,10 分钟后重试:${reason}`,
         ...(manual ? {} : giveUp ? { last_day: day, attempt: { day, n } } : { attempt: { day, n, retry_after: new Date(now.getTime() + RETRY_AFTER_MS).toISOString() } }),
       };
-      await mutateState(ctx.dataRoot, (s) => { s.jobs[job.id] = next; });
+      await mutateState(nRoot, (s) => { s.jobs[job.id] = next; });
       if (!manual && giveUp) {
-        await addInbox(ctx.dataRoot, [{ id: newId(), at: now.toISOString(), job: job.id, job_label: job.label, title: `「${job.label}」今天没跑成`, lines: [reason], read: false, kind: "notice" }]);
+        await addInbox(nRoot, [{ id: newId(), at: now.toISOString(), job: job.id, job_label: job.label, title: `「${job.label}」今天没跑成`, lines: [reason], read: false, kind: "notice" }]);
       }
       if (manual) throw new ServiceError("job_failed", next.note!);
       return next;
@@ -605,7 +622,8 @@ async function runJob(ctx: ServiceContext, def: ScheduleDef, job: ScheduledJobDe
 }
 
 async function gateFor(ctx: ServiceContext, def: ScheduleDef, day: string, now: Date): Promise<GateResult> {
-  const cached = loadState(ctx.dataRoot).gate;
+  const nRoot = ctx.userDataRoot ?? ctx.dataRoot;
+  const cached = loadState(nRoot).gate;
   if (cached && cached.day === day && (cached.status !== "unavailable" || now.getTime() - Date.parse(cached.checked_at) < GATE_RETRY_MS)) {
     return { status: cached.status, reason: cached.reason ?? "" } as GateResult;
   }
@@ -616,7 +634,7 @@ async function gateFor(ctx: ServiceContext, def: ScheduleDef, day: string, now: 
   } catch (e) {
     g = { status: "unavailable", reason: e instanceof Error ? e.message : String(e) };
   }
-  await mutateState(ctx.dataRoot, (s) => { s.gate = { day, status: g.status, ...(g.reason ? { reason: g.reason } : {}), checked_at: now.toISOString() }; });
+  await mutateState(nRoot, (s) => { s.gate = { day, status: g.status, ...(g.reason ? { reason: g.reason } : {}), checked_at: now.toISOString() }; });
   return g;
 }
 
@@ -741,10 +759,11 @@ export function startScheduler(ctx: ServiceContext, opts: { intervalMs?: number;
 // ---------------------------------------------------------------- 接口
 
 export function notifyOverview(ctx: ServiceContext, opts: { def?: ScheduleDef | null; platform?: NodeJS.Platform } = {}) {
+  const nRoot = ctx.userDataRoot ?? ctx.dataRoot;
   const def = opts.def === undefined ? currentSchedule() : opts.def;
-  const settings = loadSettings(ctx.dataRoot);
-  const state = loadState(ctx.dataRoot);
-  const inbox = loadInbox(ctx.dataRoot);
+  const settings = loadSettings(nRoot);
+  const state = loadState(nRoot);
+  const inbox = loadInbox(nRoot);
   return {
     scheduler: {
       running: schedulerTimer !== null,
@@ -756,7 +775,7 @@ export function notifyOverview(ctx: ServiceContext, opts: { def?: ScheduleDef | 
     },
     jobs: (def?.jobs ?? []).map((j) => {
       const st = state.jobs[j.id] ?? {};
-      const busy = running.has(`${ctx.dataRoot}\0${j.id}`);
+      const busy = running.has(`${nRoot}\0${j.id}`);
       // 记着「运行中」、这个进程里却没在跑:上次跑到一半程序被关掉或重启了,别一直显示运行中
       const cut = st.status === "running" && !busy;
       return {
@@ -767,7 +786,7 @@ export function notifyOverview(ctx: ServiceContext, opts: { def?: ScheduleDef | 
       };
     }),
     settings: {
-      system: settings.system,
+      system: settings.system && systemSupported(opts.platform),
       system_supported: systemSupported(opts.platform),
       quiet: settings.quiet,
       cooldown_min: settings.cooldown_min,
@@ -785,6 +804,7 @@ const onlyKeys = (b: Record<string, unknown>, keys: string[]) => {
 
 /** 所有写操作的单一入口(POST /notify/<action>) */
 export async function notifyAction(ctx: ServiceContext, action: string, body: unknown, opts: { def?: ScheduleDef | null; deps?: Deps; now?: Date } = {}): Promise<unknown> {
+  const nRoot = ctx.userDataRoot ?? ctx.dataRoot;
   const def = opts.def === undefined ? currentSchedule() : opts.def;
   const deps = opts.deps ?? {};
   const b = isObj(body) ? body : bad("请求体必须是对象");
@@ -792,7 +812,7 @@ export async function notifyAction(ctx: ServiceContext, action: string, body: un
     case "settings": {
       onlyKeys(b, ["system", "quiet", "cooldown_min", "jobs"]);
       await serial(async () => {
-        const s = loadSettings(ctx.dataRoot);
+        const s = loadSettings(nRoot);
         if (b.system !== undefined) { if (typeof b.system !== "boolean") bad("system 必须是 true / false"); s.system = b.system as boolean; }
         if (b.quiet !== undefined) {
           const q = isObj(b.quiet) ? b.quiet : bad("quiet 必须是对象");
@@ -816,7 +836,7 @@ export async function notifyAction(ctx: ServiceContext, action: string, body: un
             s.jobs[id] = { ...(s.jobs[id] ?? {}), ...(o as { enabled?: boolean; at?: string }) };
           }
         }
-        await saveSettings(ctx.dataRoot, s);
+        await saveSettings(nRoot, s);
       });
       return notifyOverview(ctx, { def });
     }
@@ -831,11 +851,11 @@ export async function notifyAction(ctx: ServiceContext, action: string, body: un
       const secret = b.secret === undefined || b.secret === "" ? undefined : typeof b.secret === "string" && /^[\x21-\x7e]{8,128}$/.test(b.secret.trim()) ? b.secret.trim() : bad("签名密钥格式不对");
       const label = b.label === undefined ? "" : typeof b.label === "string" ? b.label.trim().slice(0, 40) : bad("label 必须是文字");
       await serial(async () => {
-        const s = loadSettings(ctx.dataRoot);
+        const s = loadSettings(nRoot);
         if (s.webhooks.length >= 10) bad("最多 10 个群机器人");
         if (s.webhooks.some((h) => h.url === url)) bad("这个机器人已经加过了");
         s.webhooks.push({ id: newId(), kind, url: url!, ...(secret ? { secret } : {}), label, enabled: true });
-        await saveSettings(ctx.dataRoot, s);
+        await saveSettings(nRoot, s);
       });
       return notifyOverview(ctx, { def });
     }
@@ -846,23 +866,23 @@ export async function notifyAction(ctx: ServiceContext, action: string, body: un
       if (b.enabled !== undefined && typeof b.enabled !== "boolean") bad("enabled 必须是 true / false");
       if (b.label !== undefined && typeof b.label !== "string") bad("label 必须是文字");
       await serial(async () => {
-        const s = loadSettings(ctx.dataRoot);
+        const s = loadSettings(nRoot);
         const i = s.webhooks.findIndex((h) => h.id === b.id);
         if (i < 0) throw new ServiceError("not_found", "没有这个群机器人(可能已经删掉了)");
         if (action === "webhooks/remove") s.webhooks.splice(i, 1);
         else s.webhooks[i] = { ...s.webhooks[i]!, ...(b.enabled !== undefined ? { enabled: b.enabled as boolean } : {}), ...(b.label !== undefined ? { label: (b.label as string).trim().slice(0, 40) } : {}) };
-        await saveSettings(ctx.dataRoot, s);
+        await saveSettings(nRoot, s);
       });
       return notifyOverview(ctx, { def });
     }
     case "test": {
       onlyKeys(b, ["channel"]);
-      const settings = loadSettings(ctx.dataRoot);
+      const settings = loadSettings(nRoot);
       const now = opts.now ?? new Date();
       const stamp = def ? `${localClock(now, def.timeZone).day} ${localClock(now, def.timeZone).hm}` : `${now.toISOString().slice(0, 16).replace("T", " ")}(UTC)`;
       const msg: NotifyMessage = { title: "测试消息", lines: [`这是一条测试消息,${stamp} 发出。收到说明这个渠道能用。`], link: "/inbox", dedupeKey: `test:${now.getTime()}` };
       if (b.channel === "system") {
-        if (!systemSupported(deps.platform)) bad("系统通知目前只支持 macOS 和 Linux;Windows 请用群机器人推送");
+        if (!systemSupported(deps.platform)) bad("当前服务端没有可用的桌面通知环境；请改用收件箱或群机器人");
         const outs = await pushAll({ ...settings, system: true, webhooks: [] }, msg, deps);
         return outs[0]!;
       }
@@ -882,14 +902,14 @@ export async function notifyAction(ctx: ServiceContext, action: string, body: un
       onlyKeys(b, ["ids", "all"]);
       const ids = b.all === true ? null : Array.isArray(b.ids) && b.ids.every((x) => typeof x === "string") ? new Set(b.ids as string[]) : bad("要么 all:true,要么给 ids");
       await serial(() => {
-        const items = loadInbox(ctx.dataRoot).map((x) => (ids === null || ids.has(x.id) ? { ...x, read: true } : x));
-        writeJson(fileOf(ctx.dataRoot, "inbox"), { version: 1, items });
+        const items = loadInbox(nRoot).map((x) => (ids === null || ids.has(x.id) ? { ...x, read: true } : x));
+        writeJson(fileOf(nRoot, "inbox"), { version: 1, items });
       });
       return notifyOverview(ctx, { def });
     }
     case "inbox/clear": {
       onlyKeys(b, []);
-      await serial(() => writeJson(fileOf(ctx.dataRoot, "inbox"), { version: 1, items: [] }));
+      await serial(() => writeJson(fileOf(nRoot, "inbox"), { version: 1, items: [] }));
       return notifyOverview(ctx, { def });
     }
     default:

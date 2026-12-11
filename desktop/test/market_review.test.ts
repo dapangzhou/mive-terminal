@@ -449,14 +449,23 @@ test("🔴 成交额榜:note 里带市场前缀的代码(sz300308)也要认出�
   assert.deepEqual([t.rows[0]!.code, t.rows[0]!.name], ["300308", "中际旭创"]);
 });
 
-test("龙虎榜:同一只多条理由不相加,买 / 卖榜每只留一条;万元换成元", () => {
+test("龙虎榜:保留当天全部去重记录,提示词摘要仍每只留一条;万元换成元", () => {
   const d = parseDragon(env([
     { field: "dragon_tiger_market_net_buy", value: 37046.9, record_key: "002384|日跌幅偏离", note: "002384 东山精密:日跌幅偏离值达到7%的前5只证券" },
     { field: "dragon_tiger_market_net_buy", value: 100, record_key: "002384|三日累计", note: "002384 东山精密:连续三个交易日累计" },
     { field: "dragon_tiger_market_net_buy", value: -500, record_key: "600001|振幅", note: "600001 某股:日振幅值达到15%" },
     { field: "dragon_tiger_market_net_buy", value: null, record_key: "600002|振幅", note: "600002 另一只:x" },
+    { field: "dragon_tiger_market_count", value: 5, record_key: undefined },
   ]))!;
   assert.equal(d.stocks, 3);
+  assert.equal(d.entries, 5);
+  assert.equal(d.rows.length, 4, "不同上榜原因都保留，空净额记录也不能从清单消失");
+  assert.deepEqual(d.rows.map((x) => [x.code, x.reason]), [
+    ["002384", "日跌幅偏离值达到7%的前5只证券"],
+    ["002384", "连续三个交易日累计"],
+    ["600001", "日振幅值达到15%"],
+    ["600002", "x"],
+  ]);
   assert.deepEqual(d.buy.map((x) => [x.code, x.net]), [["002384", 37046.9 * 1e4]]);
   assert.equal(d.buy[0]!.reason, "日跌幅偏离值达到7%的前5只证券");
   assert.deepEqual(d.sell.map((x) => [x.name, x.net]), [["某股", -5e6]]);

@@ -633,7 +633,8 @@ def build(req: Dict[str, Any], out_dir: Path) -> Tuple[Dict[str, Any], Optional[
                + "；有的公司把季度交付量这类经营数据也按 2.02 报，会一起算进来；外国公司（ADR）用 6-K 报业绩，取不到")
     else:
         how = "按公告日算，不是股东实际买卖的那几天；同一天公告的几位股东合并成一次"
-    price = ("股票用 baostock 前复权日线，分红送转不会被当成下跌；沪深300指数是价格指数，不含分红" if market == "a_share"
+    source_text = "baostock 前复权日线" if endpoint == "bs_kline_qfq" else "腾讯 K 线前复权日线"
+    price = (f"股票用 {source_text}，分红送转不会被当成下跌；沪深300指数是价格指数，不含分红" if market == "a_share"
              else f"{PRICE_NOTES[market]}；对照用的{bm.label}也是收盘价，不含分红")
     notes = [
         f"超额收益 = 每个交易日这只股票的涨跌减去{bm.label}当天的涨跌，再累加；{day0}",

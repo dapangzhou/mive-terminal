@@ -129,7 +129,7 @@ export const FINANCE_PAGE_QUERIES: Record<string, PageQueryDef> = {
       //    (我先前正是拿错了那个,把它当成"这一页不该有龙虎榜"给删了 —— 删错了。)
       // ⚠️ 这个端点的参数叫 `trade_date`,不是 `date` —— 整包注入过去会 TypeError,
       //    信封 failed、证据 0 条。(它就这么静默失败过一段时间。)
-      { id: "dragon", title: "龙虎榜", note: "按净买额排;同一只标的可能因多条上榜理由重复出现", endpoint: "em_daily_dragon_tiger", injectContext: true, injectAs: { date: "trade_date" } },
+      { id: "dragon", title: "龙虎榜", note: "当天全部记录，按净买额排；同一只标的可能因多条上榜理由出现，净额不合计", endpoint: "em_daily_dragon_tiger", injectContext: true, injectAs: { date: "trade_date" } },
       // ── 当天快照:下面三个源**只给当天**(不认日期)——
       //    盘中看上一个交易日时,它们是今天的此刻,与本页业务日不是同一天。页面按 realtime_matches_review_day 标出来。
       { id: "breadth", title: "涨跌分布", note: "全市场按涨跌幅分档的家数 + 沪深京三所的涨跌家数与成交额。⚠️ 只给当天:盘中是此刻的快照", endpoint: "em_market_breadth" },

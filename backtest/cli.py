@@ -174,7 +174,8 @@ def _result_view(r: Result, charts: bool = False, sensitivity: dict | None = Non
             # 期末卖不出去的持仓完整清单(披露里超过 5 只只列前 5 只)
             "unsettled_positions")
     benchmark_is_self = "benchmark_ticker" not in m
-    disclosures = [price_basis(r.plan.market.key),
+    primary = next(iter(r.provenance.values()), None)
+    disclosures = [primary.price_basis if primary and primary.price_basis else price_basis(r.plan.market.key),
                    "费率为固定假设，未建模历史费率调整及不同券商差异。",
         "trade_count 是平仓记录数（含部分数量结算），不是买卖成交笔数；fill_count 才是实际执行的成交记录数。",
                    "夏普比率采用零无风险利率；平均持有期按交易 bar 计，不是自然日。无亏损、零回撤、没有平仓交易或净值没有波动时，对应无定义比率（盈亏比、卡玛、胜率、夏普等）显示为未定义，不是 0。"

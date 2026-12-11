@@ -11,8 +11,12 @@ import { ProductTaskOperations, ReportTaskMaterials, splitQuickPassages } from "
 import { TaskRouteError, TaskRouter, makeResearchTask, type ResearchTask } from "../src/task_router.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+/** 解释器:VRA_PYTHON → 仓库 .venv → 上一级 .venv(开发布局)→ PATH 上的 python3
+ *  (与 service_api_mcp.test.ts 同一套;系统 python3 缺依赖时单靠它,spawn 全批 ENOENT/Traceback,2026-10-24 修) */
 const PYTHON = process.env.VRA_PYTHON?.trim()
-  || (process.platform === "win32" ? "python" : path.join(REPO, "..", ".venv", "bin", "python"));
+  || (process.platform === "win32" ? "python"
+    : [path.join(REPO, ".venv", "bin", "python"), path.join(REPO, "..", ".venv", "bin", "python")].find((p) => fs.existsSync(p)))
+  || "python3";
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vra-task-adapter-"));
 const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
 

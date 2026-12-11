@@ -2,16 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { pctValue } from "@/lib/pct";
 import { cn } from "@/lib/utils";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { FlaskConical, Play, FileText, Loader2, CandlestickChart, Share2, Swords, Star, Check } from "lucide-react";
+import { FlaskConical, Play, FileText, Loader2, CandlestickChart, Share2, Swords, Download, Printer } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { WatchStar } from "@/components/ui/WatchStar";
+import { useWatchCodes } from "@/hooks/useWatchCodes";
+import { isSignedInRole, useAuth } from "@/lib/auth";
+import { useUrlState } from "@/hooks/useUrlState";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { backend, ApiError, type RunListItem, type ResearchStatus } from "@/lib/backend";
+import { downloadMarkdown, printCurrentView } from "@/lib/exportDoc";
 import { api, type Quote } from "@/lib/api";
-import { addWatch as addToWatch, loadWatch } from "@/lib/watchlist";
 import { ResearchReport } from "../components/ResearchReport";
 import { KlineCard } from "../components/KlineCard";
 import { EarningsBriefCard } from "../components/EarningsBriefCard";
@@ -34,7 +41,7 @@ import { OwnerDataNotice } from "@/components/ui/OwnerDataNotice";
  *
  * 🔴 2026-10 改成以股票为中心：原来走势和财报藏在「个股研究 → 看走势」按钮后面，没人找得到。
  *    现在股票只在页头选一次，两个分页共用。正在看哪只记在地址里（?symbol=），自选、持仓、候选池点过来都带它；刷新、后退都还在。
- *    多空辩论 10-09 起是研究工具下单独一页（Simon 定），页头有按钮带着这只过去；旧的 ?tab=debate 跳过去。
+ *    多空辩论为研究工具下的独立页面，页头有按钮带着当前标的跳转；旧的 ?tab=debate 自动重定向。
  *
  * 六阶段研究引擎（深度研究分页）：
  * 🔴 为什么新建这一页：这条链路**后端一直都有**（公司画像 → 财务 → 一致预期 → 估值 →
@@ -118,16 +125,8 @@ export function Research() {
   const q = quote?.code === chartSymbol ? quote.q : undefined;   // undefined = 还在取
   const stockName = q?.name ?? "";
   const market = marketOfSymbol(chartSymbol);
-  /** 自选：页头一键加；没选股票时，概览里列出来给人点 */
-  const [watchCodes, setWatchCodes] = useState<string[]>(loadWatch);
-  const inWatch = !!chartSymbol && watchCodes.includes(chartSymbol);
-  const addWatch = () => {
-    if (!chartSymbol) return;
-    // 增量加一只：排队写，不拿缓存拼整张列表（连着加两只时会把上一只删掉）
-    const p = addToWatch(chartSymbol);
-    setWatchCodes(loadWatch());
-    void p.catch((e) => { setWatchCodes(loadWatch()); setPickErr(`没加进自选：${e instanceof Error ? e.message : String(e)}`); });
-  };
+  /** 自选：页头统一用 WatchStar；没选股票时，概览里列出来给人点 */
+  const watchCodes = useWatchCodes();
   const [watchQuotes, setWatchQuotes] = useState<Record<string, Quote>>({});
   useEffect(() => {
     if (chartSymbol || !watchCodes.length) return;
@@ -135,7 +134,10 @@ export function Research() {
     api.quote(watchCodes.slice(0, 12).join(",")).then((m) => { if (!off) setWatchQuotes(m); }, () => { /* 只是补名称，取不到就显示代码 */ });
     return () => { off = true; };
   }, [chartSymbol, watchCodes]);
-  const [archiveAll, setArchiveAll] = useState(false);
+  // 归档范围写进地址（?archive=all），刷新、后退不丢
+  const [archiveScope, setArchiveScope] = useUrlState<"mine" | "all">("archive", "mine", ["mine", "all"]);
+  const archiveAll = archiveScope === "all";
+  const setArchiveAll = (on: boolean) => setArchiveScope(on ? "all" : "mine");
   /** 财报前瞻与复盘(卡片自己取,交给这里拼「问 Agent」的上下文) */
   const [earn, setEarn] = useState<EarningsBriefResult | null>(null);
   /** 事件回看(A 股;卡片点了才跑,结果交给这里拼上下文) */
@@ -154,11 +156,15 @@ export function Research() {
   /** 归档删除:正在删的 run_id / 删除错误(不写成空,避免把故障说成"删掉了") */
   const [deleting, setDeleting] = useState<string | null>(null);
   const [delErr, setDelErr] = useState("");
+  /** 待确认删除的归档：不可逆操作统一走 ConfirmDialog */
+  const [confirmRun, setConfirmRun] = useState<RunListItem | null>(null);
   /** 轮询中断的原因。⚠️ 停掉轮询而不说话 = 页面永远停在"进行中"，开始按钮也一直禁用 */
   const [watchErr, setWatchErr] = useState<string | null>(null);
   /** 只认最后一次点击的运行：慢请求回来时不许覆盖已经切走的那一个 */
   const wantRun = useRef<string | null>(null);
   const watchGeneration = useRef(0);
+  const auth = useAuth();
+  const signedIn = auth.ready && isSignedInRole(auth.role);
   const [report, setReport] = useState<Awaited<ReturnType<typeof backend.report>> | null>(null);
   const timer = useRef<number | null>(null);
   // 换了另一只股票：上一只的报告收起来（它的归档还在下面，点开会把股票一起切回去）；
@@ -178,18 +184,23 @@ export function Research() {
       // 🔴 不写成空数组 —— 空数组会被读成"确实一次都没跑过"
       .catch((e) => setRunsErr(e instanceof ApiError ? e.message : String(e)));
   useEffect(() => {
+    if (!auth.ready) return;
+    if (!signedIn) {
+      setRuns([]);
+      setRunsErr(null);
+      return;
+    }
     void loadRuns();
-    // 组件卸载要停掉轮询，否则它会在后台一直打接口
+  }, [auth.ready, signedIn]);
+
+  useEffect(() => {
     return () => { wantRun.current = null; watchGeneration.current += 1; if (timer.current) window.clearInterval(timer.current); };
   }, []);
 
   /** 删除一次研究运行(归档清理)。进行中的 run 由后端拒(run_in_progress),这里乐观刷新列表。
-   *  🔴 删除不可逆:确认框带标的,二次确认后才调后端(后端另有 manifest/control 双防线)。 */
+   *  🔴 删除不可逆:统一 ConfirmDialog 二次确认后才调后端(后端另有 manifest/control 双防线)。 */
   const removeRun = async (id: string) => {
     if (deleting) return;
-    const target = runs.find((r) => r.run_id === id);
-    const label = target?.name ?? target?.symbol ?? id;
-    if (!window.confirm(`删除「${label}」的这次研究归档？\n\n其原始数据 / 计算 / 报告会一并删除，不可恢复。`)) return;
     setDeleting(id); setDelErr("");
     try {
       await backend.deleteRun(id);
@@ -431,10 +442,7 @@ export function Research() {
                   {q.price}{q.change_pct != null && ` ${pctValue(q.change_pct)}`}
                 </span>
               )}
-              <button onClick={addWatch} disabled={inWatch}
-                className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-0.5 text-xs text-muted-foreground hover:text-primary disabled:hover:text-muted-foreground">
-                {inWatch ? <><Check className="h-3 w-3" /> 已在自选</> : <><Star className="h-3 w-3" /> 加入自选</>}
-              </button>
+              <WatchStar symbol={chartSymbol} />
               {market === "CN" && (
                 <Link to={`/debate?symbol=${encodeURIComponent(chartSymbol)}`} title="同一份数据，多方与空方各自立论、互相质疑"
                   className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-0.5 text-xs text-muted-foreground hover:text-primary">
@@ -468,7 +476,7 @@ export function Research() {
           <ThesisPanel key={chartSymbol} symbol={chartSymbol} name={stockName || undefined} />
         </> : (
           <GlassCard className="mb-4">
-            <h3 className="mb-2 font-semibold">先在上面选一只股票</h3>
+            <h2 className="mb-2 font-semibold">先在上面选一只股票</h2>
             <p className="text-sm leading-6 text-muted-foreground">
               选好就能直接看：<b className="text-foreground">K 线走势</b>（日线 / 周线 / 月线和常用指标）、
               <b className="text-foreground">财报前瞻与复盘</b>（下一份财报日、预期、过去几次财报后的涨跌）、
@@ -501,6 +509,8 @@ export function Research() {
           <label className="space-y-1.5">
             <span className="block text-xs text-muted-foreground">取数范围</span>
             <select
+              id="research-scope"
+              name="scope"
               value={scope}
               onChange={(e) => setScope(e.target.value as "core" | "full")}
               className="rounded-lg border border-border bg-background/60 px-3 py-2 text-sm"
@@ -578,11 +588,31 @@ export function Research() {
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
             <h3 className="font-semibold">{report.run_id} 的报告</h3>
-            {/* 分享卡只给通过最终校验的报告(后端同一个判据,也会拒) */}
-            {report.availability === "ready" && <button type="button" onClick={() => setSharing((v) => !v)} aria-expanded={sharing}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground">
-              <Share2 className="h-3.5 w-3.5" /> {sharing ? "收起分享卡" : "分享卡"}
-            </button>}
+            <div className="ml-auto flex flex-wrap items-center gap-1.5 print:hidden">
+              {report.report && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadMarkdown(
+                      `${currentRun?.name || chartSymbol || "research"}-${report.run_id}`,
+                      report.appendix ? `${report.report ?? ""}\n\n---\n\n${report.appendix}` : (report.report ?? ""),
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <Download className="h-3.5 w-3.5" /> 导出 .md
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={printCurrentView}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <Printer className="h-3.5 w-3.5" /> 打印 / PDF
+              </button>
+              {/* 分享卡只给通过最终校验的报告(后端同一个判据,也会拒) */}
+              {report.availability === "ready" && <button type="button" onClick={() => setSharing((v) => !v)} aria-expanded={sharing} className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"><Share2 className="h-3.5 w-3.5" /> {sharing ? "收起分享卡" : "分享卡"}</button>}
+            </div>
           </div>
           {sharing && report.availability === "ready" && <ShareCardPanel runId={report.run_id} />}
           <ResearchReport result={report} />
@@ -600,24 +630,41 @@ export function Research() {
             {runs.length > 1 && <WeeklyCompareButton />}
           </div>
         </div>
-        {runsErr ? (
+        {auth.ready && !signedIn ? (
+          <EmptyState icon={FileText} title="登录后查看个人研究归档">
+            <Link to="/login" className="text-primary hover:underline">登录或注册账号</Link> 即可运行六阶段深度研究并永久保存个人研究归档。
+          </EmptyState>
+        ) : runsErr ? (
           // 🔴 取不到 ≠ 没有:接口挂了要说是挂了,不能显示成"还没有研究运行"
-          <p className="text-sm text-destructive">归档列表没取到：{runsErr}</p>
+          <ErrorBanner onRetry={() => void loadRuns()}>归档列表没取到：{runsErr}</ErrorBanner>
         ) : runs.length === 0 ? (
-          <p className="text-sm text-muted-foreground">还没有研究运行。选好股票点「开始」就能跑第一次。</p>
+          <EmptyState icon={FileText} title="还没有研究运行">选好股票点「开始」就能跑第一次。</EmptyState>
         ) : shownRuns.length === 0 ? (
-          <p className="text-sm text-muted-foreground">这只还没跑过研究。<button onClick={() => setArchiveAll(true)} className="text-primary hover:underline">看全部归档</button></p>
+          <EmptyState icon={FileText} title="这只还没跑过研究">
+            <button onClick={() => setArchiveAll(true)} className="text-primary hover:underline">看全部归档</button>
+          </EmptyState>
         ) : (
           <div className="space-y-1.5">
             {shownRuns.map((r) => (
               <ResearchRunItem key={r.run_id} run={r} onOpen={(id) => void openReport(id)}
-                onDelete={(id) => void removeRun(id)} deleting={deleting === r.run_id} />
+                onDelete={(id) => setConfirmRun(runs.find((x) => x.run_id === id) ?? null)}
+                deleting={deleting === r.run_id} />
             ))}
-            {delErr && <p className="pt-1 text-xs text-destructive">删除失败：{delErr}</p>}
+            {delErr && <ErrorBanner className="mb-0 mt-2">删除失败：{delErr}</ErrorBanner>}
           </div>
         )}
       </GlassCard>
       </div>
+
+      <ConfirmDialog
+        open={!!confirmRun}
+        title="删除这次研究归档？"
+        description={confirmRun ? <>将删除「{confirmRun.name ?? confirmRun.symbol ?? confirmRun.run_id}」的这次研究：原始数据 / 计算 / 报告会一并删除，不可恢复。</> : null}
+        confirmLabel="确认删除"
+        busy={!!deleting}
+        onCancel={() => { if (!deleting) setConfirmRun(null); }}
+        onConfirm={() => { const id = confirmRun?.run_id; setConfirmRun(null); if (id) void removeRun(id); }}
+      />
 
       <Disclaimer />
     </div>

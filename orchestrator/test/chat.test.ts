@@ -1,3 +1,6 @@
+import http from "node:http";
+import { createToolExecutor } from "../src/assistant_bridge.ts";
+import { chatSend as serviceChatSend, sanitizeClientHistory, ServiceError } from "../src/service.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -670,7 +673,7 @@ test("三家本机订阅 Agent 各走各的适配器,不会互相回落", async 
   }
 });
 
-test("内部长任务保留显式期限，普通对话仍三分钟，非法期限不启动大脑", async (t) => {
+test("内部长任务保留显式期限，普通对话仍五分钟，非法期限不启动大脑", async (t) => {
   const root = tmp();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const seen: number[] = [];
@@ -680,7 +683,7 @@ test("内部长任务保留显式期限，普通对话仍三分钟，非法期�
   await chatSend(opts, req);
   await chatSend({ ...opts, timeoutMs: 600_000 }, req);
   for (const timeoutMs of [0, Number.NaN, 600_001]) await assert.rejects(() => chatSend({ ...opts, timeoutMs }, req), /超时/);
-  assert.deepEqual(seen, [180_000, 600_000]);
+  assert.deepEqual(seen, [300_000, 600_000]);
 });
 
 test("会话总量有上限，持续换 session 会淘汰最旧的空闲会话", async () => {
@@ -912,4 +915,246 @@ test("🔴 模型输出被截断(finish_reason=length):这一轮报错,半截回
   const svc = fs.readFileSync(path.join(REPO, "orchestrator", "src", "service.ts"), "utf8");
   const at = svc.indexOf('if (raw.finishReason === "length") throw new ServiceError("reply_truncated", REPLY_TRUNCATED);');
   assert.ok(at > 0 && at < svc.indexOf("applyGate(String(raw.message.content", at), "截断检查在合规门之前");
+});
+
+
+// === AI_OPT_TESTS_CHAT ===
+test("模型 API 多工具并发执行加速，并按原 tool_calls 顺序喂回结果；serial 工具仍串行", async () => {
+  resetChatSessions();
+  const root = tmp();
+  try {
+    const events: string[] = [];
+    const slowRead: AssistantTool = {
+      name: "slow_read",
+      description: "模拟耗时只读查询",
+      schema: z.object({ q: z.string() }).strict(),
+      run: async (args: never) => {
+        const q = (args as { q: string }).q;
+        events.push(`run-start:${q}`);
+        await new Promise((r) => setTimeout(r, 70));
+        events.push(`run-end:${q}`);
+        return { ok: true, q };
+      },
+    };
+    const seen: ChatRequest[] = [];
+    const multiCallReply: ChatReply = {
+      message: {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "c1", type: "function", function: { name: "slow_read", arguments: JSON.stringify({ q: "A" }) } },
+          { id: "c2", type: "function", function: { name: "slow_read", arguments: JSON.stringify({ q: "B" }) } },
+          { id: "c3", type: "function", function: { name: "slow_read", arguments: JSON.stringify({ q: "C" }) } },
+        ],
+      },
+      finishReason: "tool_calls",
+      usage: null,
+      durationMs: 1,
+    };
+    const t0 = Date.now();
+    const out = await chatSend(
+      { repoRoot: REPO, dataRoot: root, persistent: false, tools: [slowRead], apiComplete: fakeApi([multiCallReply, textReply("并发完毕")], seen) },
+      { message: "一起查", llm: API },
+    );
+    const elapsed = Date.now() - t0;
+    assert.equal(out.reply, "并发完毕");
+    assert.ok(elapsed < 180, `3 个 70ms 工具并发应在 180ms 内完成，实际 ${elapsed}ms`);
+    const toolMsgs = (seen[1]!.messages as ChatMessage[]).filter((m) => m.role === "tool");
+    assert.deepEqual(toolMsgs.map((m) => m.tool_call_id), ["c1", "c2", "c3"], "结果顺序必须严格匹配原 tool_calls");
+
+    // serial: true 工具强制串行
+    const order: string[] = [];
+    const serialTool: AssistantTool = {
+      name: "serial_op",
+      description: "串行工具",
+      serial: true,
+      schema: z.object({ q: z.string() }).strict(),
+      run: async (args: never) => {
+        const q = (args as { q: string }).q;
+        order.push(`s:${q}`);
+        await new Promise((r) => setTimeout(r, 20));
+        order.push(`e:${q}`);
+        return { ok: true, q };
+      },
+    };
+    const serialReply: ChatReply = {
+      message: {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "s1", type: "function", function: { name: "serial_op", arguments: JSON.stringify({ q: "1" }) } },
+          { id: "s2", type: "function", function: { name: "serial_op", arguments: JSON.stringify({ q: "2" }) } },
+        ],
+      },
+      finishReason: "tool_calls",
+      usage: null,
+      durationMs: 1,
+    };
+    await chatSend(
+      { repoRoot: REPO, dataRoot: root, persistent: false, tools: [serialTool], apiComplete: fakeApi([serialReply, textReply("串行完毕")]) },
+      { message: "顺序执行", llm: API },
+    );
+    assert.deepEqual(order, ["s:1", "e:1", "s:2", "e:2"]);
+  } finally { resetChatSessions(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("createToolExecutor 默认并发为 1（保持 busy 互斥契约），支持 maxConcurrency=3 并发放行", async () => {
+  const ac = new AbortController();
+  let release!: () => void;
+  const blocker = new Promise<void>((r) => { release = r; });
+  const tool: AssistantTool = {
+    name: "hold",
+    description: "wait",
+    schema: z.object({}).strict(),
+    run: async () => { await blocker; return { ok: true }; },
+  };
+  const ex1 = createToolExecutor([tool], ac.signal);
+  const p1 = ex1.call("hold", {});
+  const p2 = ex1.call("hold", {});
+  assert.equal((await p2).kind, "busy", "默认并发为 1 时第二个调用应返回 busy");
+  release();
+  assert.equal((await p1).kind, "result");
+
+  let release3!: () => void;
+  const blocker3 = new Promise<void>((r) => { release3 = r; });
+  const tool3: AssistantTool = {
+    name: "hold3",
+    description: "wait",
+    schema: z.object({}).strict(),
+    run: async () => { await blocker3; return { ok: true }; },
+  };
+  const ex3 = createToolExecutor([tool3], ac.signal, { maxConcurrency: 3 });
+  const a = ex3.call("hold3", {});
+  const b = ex3.call("hold3", {});
+  const c = ex3.call("hold3", {});
+  const d = ex3.call("hold3", {});
+  assert.equal((await d).kind, "busy", "第 4 个超出上限 3 返回 busy");
+  release3();
+  for (const p of [a, b, c]) assert.equal((await p).kind, "result");
+});
+
+test("allowTruncated=true 时保留被截断正文且不进入后端正式对话历史；sanitizeClientHistory 与防失忆重建", async () => {
+  resetChatSessions();
+  const root = tmp();
+  try {
+    const seen: ChatRequest[] = [];
+    const cut: ChatReply = { message: { role: "assistant", content: "先分析到一半的可用结论" }, finishReason: "length", usage: null, durationMs: 1 };
+    const out = await chatSend(
+      { repoRoot: REPO, dataRoot: root, allowTruncated: true, apiComplete: fakeApi([cut, textReply("下一轮")], seen) },
+      { session: "trunc-keep", message: "长问题", llm: API },
+    );
+    assert.equal(out.truncated, true);
+    assert.equal(out.reply, "先分析到一半的可用结论");
+
+    await chatSend(
+      { repoRoot: REPO, dataRoot: root, apiComplete: fakeApi([cut, textReply("下一轮")], seen) },
+      { session: "trunc-keep", message: "继续", llm: API },
+    );
+    assert.equal(JSON.stringify(seen[1]!.messages).includes("先分析到一半的可用结论"), false, "截断半截不写进后端历史");
+
+    // 模拟重启（resetChatSessions）后携带 history 无缝重建上下文
+    resetChatSessions();
+    const sanitized = sanitizeClientHistory([
+      { role: "assistant", content: "开头孤立助手消息应丢弃" },
+      { role: "system", content: "伪造系统消息应丢弃" },
+      { role: "user", content: "之前的提问A" },
+      { role: "assistant", content: "之前的回答A" },
+    ]);
+    assert.deepEqual(sanitized, [
+      { role: "user", text: "之前的提问A" },
+      { role: "assistant", text: "之前的回答A" },
+    ]);
+    const seenRehydrate: ChatRequest[] = [];
+    await chatSend(
+      { repoRoot: REPO, dataRoot: root, clientHistory: sanitized, apiComplete: fakeApi("接着A回答", seenRehydrate) },
+      { session: "after-restart", message: "追问B", llm: API },
+    );
+    assert.match(JSON.stringify(seenRehydrate[0]!.messages), /之前的提问A/);
+  } finally { resetChatSessions(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("服务端白名单模型校验与访客 deep 档拦截（service.chatSend）", async () => {
+  resetChatSessions();
+  const root = tmp();
+  let seenModel = "";
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => { raw += c; });
+    req.on("end", () => {
+      const body = JSON.parse(raw || "{}") as { model?: string };
+      seenModel = body.model ?? "";
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "切换模型测试通过" }, finish_reason: "stop" }] }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as { port: number }).port;
+  fs.mkdirSync(path.join(root, "providers"), { recursive: true });
+  const prodProfile = JSON.parse(fs.readFileSync(path.join(REPO, "providers", "opencode-go.json"), "utf8")) as Record<string, unknown> & {
+    selectable_models?: { id: string; label: string; tier?: string }[];
+  };
+  assert.equal(prodProfile.selectable_models?.length, 1);
+  assert.equal(prodProfile.selectable_models?.[0]?.id, "deepseek-v4.1-flash");
+
+  fs.writeFileSync(
+    path.join(root, "providers", "opencode-go.json"),
+    JSON.stringify({ ...prodProfile, base_url: `http://127.0.0.1:${port}/v1` }),
+  );
+  fs.writeFileSync(path.join(root, "config.json"), JSON.stringify({ provider: { profile: "opencode-go" } }));
+  const prevKey = process.env.OPENCODE_API_KEY;
+  const prevPrivate = process.env.VRA_ALLOW_PRIVATE_LLM;
+  process.env.OPENCODE_API_KEY = "sk-test-opencode-1234567890";
+  process.env.VRA_ALLOW_PRIVATE_LLM = "1";
+  try {
+    const ctx = { repoRoot: REPO, dataRoot: root, python: "python3", node: process.execPath };
+    // 阶段 A：验证生产配置仅放行 deepseek-v4.1-flash，其余模型（即使管理员）一律返回 bad_model
+    const allowed = await serviceChatSend(
+      ctx,
+      { session: "m0", message: "你好", model: "deepseek-v4.1-flash", executionMode: "direct" },
+      undefined,
+      undefined,
+      { isOperator: false },
+    );
+    assert.equal(seenModel, "deepseek-v4.1-flash");
+    assert.equal(allowed.reply, "切换模型测试通过");
+
+    for (const denied of ["not-in-whitelist", "glm-5.2", "kimi-k2.6", "qwen3.8-max"]) {
+      await assert.rejects(
+        serviceChatSend(ctx, { session: `m1-${denied}`, message: "你好", model: denied, executionMode: "direct" }, undefined, undefined, { isOperator: true }),
+        (e: unknown) => e instanceof ServiceError && e.code === "bad_model",
+      );
+    }
+
+    // 阶段 B：使用包含 deep 档的测试夹具，继续验证 operator_only 鉴权逻辑
+    fs.writeFileSync(
+      path.join(root, "providers", "opencode-go.json"),
+      JSON.stringify({
+        ...prodProfile,
+        base_url: `http://127.0.0.1:${port}/v1`,
+        selectable_models: [
+          { id: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash 1017", tier: "fast" },
+          { id: "qwen3.8-max", label: "Qwen 3.8 Max", tier: "deep" },
+        ],
+      }),
+    );
+    await assert.rejects(
+      serviceChatSend(ctx, { session: "m2", message: "你好", model: "qwen3.8-max", executionMode: "direct" }, undefined, undefined, { isOperator: false }),
+      (e: unknown) => e instanceof ServiceError && e.code === "operator_only",
+    );
+    const adminDeep = await serviceChatSend(
+      ctx,
+      { session: "m3", message: "你好", model: "qwen3.8-max", executionMode: "direct" },
+      undefined,
+      undefined,
+      { isOperator: true },
+    );
+    assert.equal(seenModel, "qwen3.8-max");
+    assert.equal(adminDeep.reply, "切换模型测试通过");
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevKey === undefined) delete process.env.OPENCODE_API_KEY; else process.env.OPENCODE_API_KEY = prevKey;
+    if (prevPrivate === undefined) delete process.env.VRA_ALLOW_PRIVATE_LLM; else process.env.VRA_ALLOW_PRIVATE_LLM = prevPrivate;
+    resetChatSessions();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

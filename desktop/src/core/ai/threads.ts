@@ -119,6 +119,26 @@ export function touchThread(id: string, title: string, now = Date.now()): AiThre
   return head;
 }
 
+export function replaceThreads(list: AiThread[]): AiThread[] {
+  const valid = list.filter(isThread).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_THREADS);
+  write(valid);
+  return valid;
+}
+
+export function clearAllThreads(): void {
+  const cur = read();
+  for (const t of cur) dropChat(t.id);
+  try {
+    localStorage.removeItem(LIST_KEY);
+    const kill: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith("vr-ai-chat:") || k.startsWith("vr-ai-epoch:"))) kill.push(k);
+    }
+    for (const k of kill) localStorage.removeItem(k);
+  } catch { /* ignore storage errors */ }
+}
+
 export function removeThread(id: string): AiThread[] {
   const cur = readResult();
   if (!cur.ok) return [];                       // 同上：读不出来就不动任何东西

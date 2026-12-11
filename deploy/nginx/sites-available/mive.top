@@ -36,6 +36,12 @@ server {
     # 说明:证书链里已无 OCSP 地址(Let's Encrypt 停用 OCSP),因此不配 ssl_stapling,
     # 浏览器也就不存在"去 CA 查吊销"的额外往返。
 
+    # 访问日志：用 conf.d/vibe-research-log-format.conf 里的 vra_combined（combined + 耗时字段）。
+    # 后台面板的延迟分位依赖这两个字段；不写 vra_combined 就永远没有耗时数据。
+    # 🔴 必须单独落盘：共享 access.log 还混着同机其他站点（lhai.work 等），
+    #    后台会把别人的页面与 API 算到本站头上（2026-10-31 线上实测）。
+    access_log /var/log/nginx/mive.top.access.log vra_combined;
+
     # 静态文件元数据缓存:少一批 stat() 系统调用
     open_file_cache max=1000 inactive=60s;
     open_file_cache_valid 120s;
@@ -67,6 +73,27 @@ server {
     }
 
     # 页面入口与前端路由回退:index.html 必须每次校验(它引用的是新的哈希资源名)
+    # CSP 违规上报：只记录请求元数据（来源/UA/时间），不接收页面内容。
+    location = /csp-report {
+        access_log /var/log/nginx/csp-report.log;
+        add_header Cache-Control "no-store" always;
+        return 204;
+    }
+
+    # 全球新闻静态页：直连持久备份目录（前端重建 dist 不会再清空它）
+    # 2026-10-26 / 2026-10-31 两次因 dist 被清空导致整目录 404；内容不再落 dist
+    location ^~ /global-news/ {
+        alias /opt/vibe-research/global-news/;
+        index index.html;
+        # 备份目录里的 .gz/.br 是旧构建产物，gzip_static 会优先发它、盖掉新页面；
+        # 这里的页面走动态压缩（gzip on / brotli on），宁可多花一点 CPU 也要正确。
+        gzip_static off;
+        brotli_static off;
+        open_file_cache off;
+        add_header Cache-Control "no-cache" always;
+        include snippets/security-headers.conf;
+    }
+
     location / {
         add_header Cache-Control "no-cache" always;
         include snippets/security-headers.conf;
@@ -74,7 +101,8 @@ server {
     }
 
     # 会烧模型额度的写接口单独限速(见 conf.d/vibe-research-limits.conf:60r/m + 突发 20)
-    location ~ ^/api/(chat|tasks|research|debate|translate-headlines|guided-tool|llm-probe|tool|import)(/|$) {
+    # 确定性工具（/api/tool/*）不调模型，走下面 300r/m 的普通 API 桶，避免数据脚本把聊天一起限死。
+    location ~ ^/api/(chat|tasks|research|debate|translate-headlines|guided-tool|llm-probe|import)(/|$) {
         limit_req zone=vra_llm burst=20 nodelay;
         limit_req_status 429;
         include snippets/vibe-research-proxy.conf;

@@ -26,6 +26,7 @@
 | 密钥 | `/etc/vibe-research.env`(root:root 600):`OPENCODE_API_KEY`、`VRA_PROVIDER` 等 |
 | 服务 | `vibe-research-api.service`(编排器,仅回环 `127.0.0.1:8765`)、`vibe-research-ui.service`(vite preview `127.0.0.1:5930`) |
 | nginx | `sites-available/mive.top`、`snippets/vibe-research-proxy.conf`、`conf.d/vibe-research-limits.conf` |
+| 访客归属地 | `.local/geo/dbip-city-lite.mmdb` + `dbip-asn-lite.mmdb`（DB-IP Lite，CC BY 4.0；页面需保留 db-ip.com 链接）。`deploy/update-geoip.sh` 下载，`vra-geoip.timer` 每月更新；只给管理员面板用，不调用在线归属地 API。 |
 
 **请求链路**:浏览器 → nginx(443,HTTP/2;静态资源直出 `desktop/dist` 并 immutable 缓存) →
 `/api/*` 反代到 ui(5930)→ vite 代理注入 Bearer token → 编排器 API(8765,仅回环)→ Python 取数子进程 / AI 上游。
@@ -84,7 +85,12 @@ cd /opt/vibe-research && VRA_PYTHON=/opt/vibe-research/.venv/bin/python \
 #    (生产上它们由中继在境内取数)。判断线上可用性用 deploy/diagnostics/endpoint-timings.py(打本机 API)。
 cd /opt/vibe-research && .venv/bin/python datasources/health.py --timeout 150
 
-# AI 用量(每日护栏:每 IP 300 次 / 全站 5000 次,可用环境变量覆盖;文件按东八区分日,当天有调用才有)
+# 访客 IP 归属地(DB-IP Lite / MMDB;离线查询,不把访客 IP 发给第三方)
+bash deploy/update-geoip.sh                 # 当前月，失败回退上个月
+bash deploy/update-geoip.sh 2026-10         # 指定月份
+systemctl list-timers vra-geoip.timer --no-pager   # 每月自动更新
+
+# AI 用量(每日护栏:生产 每 IP 2000 次 / 全站 10000 次,由 /etc/vibe-research.env 覆盖;代码默认 300/5000;0=不限;文件按东八区分日,当天有调用才有)
 ls /opt/vibe-research/.local/usage/ && cat /opt/vibe-research/.local/usage/ai-usage-$(TZ=Asia/Shanghai date +%F).log
 
 # 取数额度(问财这类"按外部账号计额度"的端点):公开请求每 IP 30 次/日、全站 80 次/日
@@ -98,6 +104,10 @@ cat /opt/vibe-research/.local/usage/fetch-metered-$(TZ=Asia/Shanghai date +%F).l
 # 慢页插桩(2026-10-16 全检九):整屏取数 ≥10 秒会留一行逐块耗时(冷路径排查入口;块 ms 是本次真取,快照命中记 0)
 journalctl -u vibe-research-api --since "1 hour ago" --no-pager | grep '\[page\]'
 
+# 敏感页统一只给管理员：/my-stocks、/calendar、/inbox、/my-reports、/notes、/settings、/admin。
+#   访客侧栏不渲染「我的股票」「资料库」「接入 AI」，直输地址只看到登录提示；首页不请求、不渲染自选与持仓。
+#   服务端同时给台账 / 提醒 / 研报 / 个人视图（calendar、verdicts、holdings、holdings_perf、abnormal、
+#   candidates 的 watch/position 范围）加 operator 闸门；公开访客即使绕过页面也读不到。
 # 部署者身份(2026-10-16 全站全检后):删除运行 / 删报告 / 通知 / 凭据 / 台账删除
 #   (`update` **不在**门里 —— 2026-10-16 深夜修正:它只是查一次 GitHub + 记提示开关,加了门反而让
 #    「新版提示」卡片把"部署者操作"读成"更新失败";真正的升级动作不在这个接口里,仍是手工步骤)
@@ -265,7 +275,7 @@ sudo journalctl -u vibe-research-api -n 200 --no-pager | grep '\[warm\]'   # 预
 - 对话类请求(chat / 标题翻译 / guided-tool / 探针)撞上 **502/503 会重发**:这两种只可能来自页面进程或 nginx
   (请求根本没到 API),所以重发不烧额度;3 次 × 1.2 秒 ≈ 2.4 秒,正好盖住 systemd 重启窗口。
   **504 与网络层异常不重发**(那两种可能是 API 已经在跑这一轮)。
-- AI 护栏:`usage_guard.ts` 默认每 IP 300 次/日、全站 5000 次/日,超限 429;要放量/收紧改环境变量而不是改代码。
+- AI 护栏:`usage_guard.ts` 代码默认每 IP 300 次/日、全站 5000 次/日,超限 429;要放量/收紧改环境变量而不是改代码。**本生产部署 2026-10-31 起在 `/etc/vibe-research.env` 覆盖为每 IP 2000 次、全站 10000 次**(原值 100/500,按运营要求放大 20 倍);改完需重启 `vibe-research-api`。
 - 🔴 **页面拦 AI 入口一律用 `useAiReady().blocked`**,别再写 `hasLlm()`:后者只看本机 `localStorage`,
   在公开部署上恒为假(访问者当然没在本机配过),会把**本来能用的 AI 挡在门外** —— 2026-10-15 的
   "Agent 还没有可用模型"就是这么来的(见第 8 节末行)。
@@ -340,3 +350,4 @@ sudo journalctl -u vibe-research-api -n 200 --no-pager | grep '\[warm\]'   # 预
 | 2026-10-17(深夜·独立审计) | **Mimosa 完整审计入档 + 唯一实修。** 扫描：`scan-2026-10-17T05-38-40.020Z-1b0a47501909`（seal `sha256:abb116ce…`），**completeness=partial / runStatus=inconclusive**（556 文件 / 上限 27200 行，调用图部分不完整），464 条 finding（high 393 / medium 71；businessLogic 0）；依赖 417 包、离线公告命中 1 条。逐类复核：① **实修**：`stop_guard` 的合法计算指纹 **sha1→sha256**（只用于"和上次比有没有变"，不进产物；换掉是为了不在账面上留一条无法解释的弱哈希告警）；② **判定为误报/设计行为（不改代码）**：doctor 用**可配置的** Python 路径 argv 直启（无 shell，部署者可控）、local-agent 的**用户自选 CLI**（产品设计，运维门保护）、assistant 桥的 URL 被限成 `http://127.0.0.1:<port>` + 64 位 hex token、`health.py` 产物被限在 `.local/health`、`gen_catalog.py` 只写自身目录固定文件名、`port_astock.py` 是**离线移植生成器**（不进运行时）、`alerts` 的"排序字段"是按字符串比较、两处"硬编码凭据"是 `agent-adapter-not-sent` 占位与登录提示文案；③ **纪律**：覆盖不完整 ⇒ **不宣称安全**；分类清单入 11-20，后续按批次处理。验证：本机/服务器 preflight 六步 EXIT=0（1333 / 422 / 手册 R6）；线上重启后 health ok、daily-review 200。tag `deploy-20261017.5`。 |
 | 2026-10-17(深夜·官网迁移) | **官网源码更新并发布到当前 Cloudflare 账号的 Pages 项目。** ① 内容：端点计数 168→**183**（hero / 能力列表 / `og:description` 三处）、`sitemap.xml` lastmod→2026-10-17、GitHub star/版本抓取失败给 `title` 兜底。② 发布：该项目的 **production_branch 实为 `deploy/mive-top-baseline`**（README 原写 `--branch main`，只会产生 Preview，已更正）；用 `wrangler pages deploy website --project-name vibe-research --branch deploy/mive-top-baseline` → **Production 部署** `https://vibe-research-eqm.pages.dev`；复核 183×3、无 168、sitemap 新日期、兜底在。③ ⚠️ **自定义域名**：项目里曾添加的两个域名属于**上游项目**（其 zone 也不在本账号，NS 为 kenia/venkat），与本部署无关，2026-10-17 已移除；站点以 Pages 生产域名 `vibe-research-eqm.pages.dev` 为准（canonical / `og:url` / `sitemap.xml` 同址）。④ **性能/安全/可访问性收尾（同日）**：字体改**自托管 latin 子集**（DM Sans / JetBrains Mono，SIL OFL，许可全文入 `website/fonts/`；中文走系统字体栈）——页面 **0 个 Google 引用**；三张截图改 **WebP 两档 + `<picture>`**（桌面 780KB→**171KB**，移动 ~56KB）；新增 **`website/_headers`**（HSTS / CSP / Permissions-Policy / X-Frame-Options / nosniff）；OG 卡片独立 **1200×630**（`img/og-cover.png`）；补 skip-link 与 `:focus-visible`、页脚法律文字 12px（对比度 3.95→**6.52:1**）、MIT 徽标、可复制的本地启动命令；JSON-LD 补 `sameAs`/`offers`，Twitter 标题与描述。复核：线上响应头齐全、字体/图片均 200、HTML brotli **12KB**。⑤ **Lighthouse 实测（生产站）**：桌面 **100 / 100 / 100 / 100**；移动（模拟慢 4G）**96 / 100 / 100 / 100** —— FCP 1.1s / LCP 2.4s / CLS 0 / TBT 0 / 总重 92KiB。追加优化：GitHub star/版本请求移到 `load` 之后（原先两个 fetch 与首图/字体同抢 High 优先级）、首图去掉 `fetchpriority`（移动端在折叠线下）、字体按页面字符 `pyftsubset`（-34%/-23%）并改 `font-display: optional`（避免晚换字体重绘，LCP 2.8→2.4s）。 |
 | 2026-10-17(深夜·品牌与归属清洗) | **仓库归属换成本部署身份，并把旧品牌域名从官网口径里清零。** ① **作者 / 仓库 / 联系方式**：README（中英）、官网、`package.json`（author / repository / homepage）、AGENTS 一律改为 GitHub `dapangzhou`，不再出现作者社交与邮箱；应用内「检查更新」改查 `dapangzhou/Vibe-Research` 的 release；`shareCard` 署名行同改。② **产品标记**：原来那枚第三方品牌图形组件 → 自有脉冲线 `BrandMark`（与官网同一枚内联矢量图形，侧栏两处换用）。③ **旧品牌域名**：官网 `canonical` / `og:url` / `og:image` / JSON-LD / `robots.txt` / `sitemap.xml` 全部指向 Pages 生产域名 `vibe-research-eqm.pages.dev`（此前指向的是**上游项目的域名**）；JSON-LD 的 `url` 用产品站 `https://mive.top/`；Pages 项目里两个属于上游的 pending 域名**已通过 API 移除**；手册 R7 的「待域名侧 CNAME」待办随之改为「本项目不绑自定义域名」（07/12）。④ **文档与版权**：部署文档里真实主机地址全部占位化；`LICENSE` 保留原始 MIT 版权行并追加修改版权（MIT 要求保留）；数据层移植代码对 `a-stock-data` / `global-stock-data` 等上游的署名**保留**（那是第三方代码的版权归属）。⑤ **截图与图标**：15 张公开截图（12 张 README 用 + 首页/浅色首页/接入弹窗三张）里的旧品牌图形换成自有标记，侧栏页脚三条外链按 2026-10-14 后的真实界面抹掉，嵌在 `og-cover.png` 里的缩小截图同处理；删除原作者的小费二维码；`assets/screenshots/**/README.md` 如实写明重绘范围。⑥ **验证**：手册 `check_manual` **R8** 通过；前端 **422/422**、编排器 **1333**（1329 通过 / 4 skip）、Python / 门禁脚本整套 **EXIT=0**；身份证件字符串（旧作者名 / 旧品牌站 / 旧域名 / 旧品牌图形组件名）在仓内 `git grep` 只剩第三方移植署名与 LICENSE。 |
+| 2026-10-31(跨境提速) | **国内访问提速（用户报「慢易卡顿」，并授权上海服务器中转）——先根因、后落地。** ① **0-RTT 失效根因（决定性对照）**：同一 `地址:端口` 上**首个 / 默认 server 块**的 TLS 参数支配整个监听器。443 的默认块是 lhai.work（certbot `options-ssl-nginx.conf`：`ssl_session_tickets off`、无 early_data）⇒ mive.top 块里的 `ssl_session_tickets on` / `ssl_early_data on` **整体失效**（9543 无 default_server vs 9544 有 default_server 对照证实）。修法：mive.top 的 TCP 443 两行 `listen` 加 `default_server`（不改 SNI 路由；无 SNI 请求落到本站）。线上实测（首尔 3/3、上海 3/3 轮）：`Max Early Data: 16384`、`Reused, TLSv1.3`、`Early data was accepted`；early data 内的 POST / PUT / DELETE / PATCH 返回 **425**（防重放，浏览器握手后自动重试）；上海 IPv6 回访 TTFB **408–409ms vs 508–708ms**（6 组交错，全数 ≥100ms；最终复测普通回访 0.463–0.465s）。② **预压缩**：`deploy/precompress.mjs` 产出 59 个 `.br`(等级 11) + `.gz`(等级 9)，nginx `brotli_static` / `gzip_static` 直出；入口 JS 原始 504,116 B → br **139,882 B**（`.gz` 165,140 B，再省 15.3%）、CSS 原始 72,966 B → br **11,196 B**（`.gz` 13,428 B，再省 16.6%）。③ **theme-init 内联**：383 B 的 `<head>` 同步脚本原要多吃一个跨境 RTT；构建期 `deploy/inline-theme-init.mjs` 内联进 index.html（幂等），CSP `script-src` 增 `'sha256-g9IW…='` 精确放行；构建顺序固定为 内联 → 预压缩 → `nginx -t && reload`（reload 顺带解决 `open_file_cache` 握旧 index.html 的老坑）。④ **上海中转结论（不可行，合规与技术双重原因）**：上海→首尔 **IPv4 全端口不通、IPv6 可用**（RTT 147–150ms、0% 丢包）；上海公网 80/443 从外部不可达，且 mive.top **无 ICP 备案** ⇒ 上海不能做国内公网入口（非标端口绕过不可采用）。替代：保留 AAAA 让 IPv6 用户直连首尔（Happy Eyeballs 自动优先）。⑤ **QUIC**：首尔本机 / 公网 v6 自环可握手（QUICv1），上海 / 新加坡 **UDP 443 被阻断**；未加 Alt-Svc，浏览器不会尝试。⑥ 测试：编排器 **1394**（1386 通过 / 8 skip / 0 红）、desktop **441**、新增 `deploy_nginx_perf.test.ts` 7 项（0-RTT 与 425、预压缩、default_server、内联与 CSP 哈希）；生产脚本哈希与仓库一致。 |

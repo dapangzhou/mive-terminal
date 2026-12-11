@@ -85,23 +85,55 @@ function failedEnvelope(cfg: RunConfig, script: string, reason: string): Record<
     errors: [{ source: "orchestrator.remote", endpoint: script, error: reason, at: nowIso() }], missing: [] };
 }
 
-/** 最小 tar 读取器:GNU/ustar 头,跳过非普通文件;够用(服务端用 tar 打的包)。 */
+/** 解析 PAX 扩展头里的 path。Python tarfile 在路径超过 ustar name 字段时会先写 x 头。 */
+function paxPathOf(buf: Buffer): string | null {
+  let off = 0;
+  let found: string | null = null;
+  while (off < buf.length) {
+    const space = buf.indexOf(0x20, off);
+    if (space < 0) break;
+    const lenText = buf.subarray(off, space).toString("ascii");
+    const len = Number.parseInt(lenText, 10);
+    if (!Number.isFinite(len) || len <= 0 || off + len > buf.length) break;
+    const line = buf.subarray(space + 1, off + len - 1).toString("utf8");
+    const eq = line.indexOf("=");
+    if (eq > 0 && line.slice(0, eq) === "path") found = line.slice(eq + 1);
+    off += len;
+  }
+  return found;
+}
+
+/** 最小 tar 读取器：兼容 ustar、PAX(x/g) 和 GNU longname(L)，跳过非普通文件。 */
 export function extractTarEntries(buf: Buffer): { name: string; data: Buffer }[] {
   const out: { name: string; data: Buffer }[] = [];
   let off = 0;
+  let paxNext: string | null = null;
+  let paxGlobal: string | null = null;
   while (off + 512 <= buf.length) {
     const header = buf.subarray(off, off + 512);
-    if (header.every((b) => b === 0)) break; // 结束块
+    if (header.every((b) => b === 0)) break;
     const rawName = header.subarray(0, 100).toString("utf8").replace(/\0.*$/, "");
     const sizeStr = header.subarray(124, 136).toString("ascii").replace(/\0.*$/, "").trim();
     const size = sizeStr ? parseInt(sizeStr, 8) : NaN;
     if (!rawName || Number.isNaN(size)) break;
     const typeFlag = String.fromCharCode(header[156] ?? 0);
     const prefix = header.subarray(345, 500).toString("utf8").replace(/\0.*$/, "");
-    const name = prefix ? `${prefix}/${rawName}` : rawName;
     const dataStart = off + 512;
     const padded = Math.ceil(size / 512) * 512;
-    if (typeFlag === "0" || typeFlag === "\0") out.push({ name, data: buf.subarray(dataStart, dataStart + size) });
+    const data = buf.subarray(dataStart, dataStart + size);
+    if (typeFlag === "x") {
+      paxNext = paxPathOf(data) ?? paxNext;
+    } else if (typeFlag === "g") {
+      paxGlobal = paxPathOf(data) ?? paxGlobal;
+    } else if (typeFlag === "L") {
+      paxNext = data.toString("utf8").replace(/\0.*$/, "");
+    } else {
+      if (typeFlag === "0" || typeFlag === "\0") {
+        const name = paxNext ?? paxGlobal ?? (prefix ? `${prefix}/${rawName}` : rawName);
+        out.push({ name, data });
+      }
+      paxNext = null;
+    }
     off = dataStart + padded;
   }
   return out;

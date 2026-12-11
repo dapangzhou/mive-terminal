@@ -95,10 +95,11 @@ test("复盘按钮通过真实 chatStream 发出一次页面数据，并保留�
   const errors: unknown[] = [];
   const loading: boolean[] = [];
   const days: unknown[] = [];
-  const original = backend.chat;
-  backend.chat = async (message) => {
+  // 2026-11-14 流式改造:复盘改走 backend.chatStream,消息装配口径不变
+  const original = backend.chatStream;
+  backend.chatStream = async (message) => {
     messages.push(message);
-    return { reply: "客观复盘", redacted: 0 } as Awaited<ReturnType<typeof backend.chat>>;
+    return { reply: "客观复盘", redacted: 0 } as Awaited<ReturnType<typeof backend.chatStream>>;
   };
   try {
     const run = vm.runInNewContext(compiled, {
@@ -117,7 +118,7 @@ test("复盘按钮通过真实 chatStream 发出一次页面数据，并保留�
     assert.match(messages[0]!, /不要就它下任何结论/);
     assert.match(messages[0]!, /引用数字时带上它的读法护栏/);
     assert.equal(messages[0]!.split(TIER_PROMPT_RULES).length - 1, 1, "分档顺序和写法要求在提示词里");
-  } finally { backend.chat = original; }
+  } finally { backend.chatStream = original; }
 });
 
 test("加载中或刷新当帧不能发起复盘；全部结束后可分析带缺口的快照；只看本机 localStorage 会漏掉服务端默认来源", async () => {

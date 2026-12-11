@@ -7,23 +7,69 @@
  * 🔴 **对话按 key 分开存**：不同页面 / 不同用途的上下文不同，混在一起比不存更让人困惑。
  * 🔴 **没答完的那一轮不落盘、也不进下一轮**：半截回答会被模型当成自己上一轮的完整发言，
  *    而孤零零的提问会被当成还在等回答 —— 它会去答一道被放弃的题。
- * 🔴 **换 key / 关面板要中止在跑的请求**：迟到的回答会被写进另一份对话里。
+ * 🔴 **在途的一轮只被用户显式中止**（「停止」/ 清空 / 删掉这条，2026-10-24）：导航换页、
+ *    收起面板、组件卸载只**脱离视图** —— 请求在模块级的 liveTurns 里继续跑完，结果落回
+ *    **发起时的那个键与线程代数**，切回来时对话还在。原先"换 key 即中止"防的是迟到的回答
+ *    写错地方；现在落盘键跟着**轮次**走而不是跟着视图走，同一条边界由 liveTurns 保证。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { smoothStepChars } from "./streamMarkdown.ts";
 
 const CHAT_KEY = "vr-ai-chat:";
 const EPOCH_KEY = "vr-ai-epoch:";
 /** localStorage 总配额约 5MB，而一轮长回答可能上万字；不设上限迟早写爆，而且是静默失败 */
-const MAX_PERSISTED = 40;
+const MAX_PERSISTED = 80;
+const MAX_THINKING_PERSIST = 4_000;
+
+export interface AiToolStep {
+  id: string;
+  name: string;
+  label: string;
+  state: "running" | "done" | "error";
+  target?: string;
+  durationMs?: number;
+}
 
 export interface AiMsg {
   role: "user" | "assistant";
   content: string;
   /** 没收完就被中止的回答。**界面照常显示**（用户看得到已经拿到的部分），但不落盘、不进下一轮 */
   partial?: boolean;
+  /** 流式进行中的过程状态(2026-11-14):"深度思考中…"/"正在调用 联网搜索…"。只在 partial 气泡上显示,落盘前清掉 */
+  status?: string;
+  /** 推理模型思考过程正文（可折叠展示与落盘回看） */
+  thinking?: string;
+  /** 本轮调用工具的有序时间线 */
+  steps?: AiToolStep[];
+  /** 输出到达单次上限被截断，保留已生成内容供「继续生成」 */
+  truncated?: boolean;
+  /** 仅当前会话内存持有的待确认元数据（如工具确认任务），刷新不持久化 */
+  pendingMeta?: unknown;
 }
 
-export type AiSend = (args: { message: string; session: string; signal: AbortSignal }) => Promise<string>;
+export type AiSendResult =
+  | string
+  | {
+    reply: string;
+    truncated?: boolean;
+    pendingMeta?: unknown;
+  };
+
+/**
+ * 发一轮。`onDelta` / `onStatus` / `onThinking` / `onToolStep` 是流式增量回调:
+ * 实现方(backend.chatStream)逐段给正文、思考内容与工具进度,hook 把它们实时写进最后那个 partial 气泡;
+ * 附带 `history` 以便后端线程因重启或超期丢失时无感重建上下文。
+ */
+export type AiSend = (args: {
+  message: string;
+  session: string;
+  signal: AbortSignal;
+  history?: { role: "user" | "assistant"; content: string }[];
+  onDelta?: (chunk: string) => void;
+  onStatus?: (status: string) => void;
+  onThinking?: (chunk: string) => void;
+  onToolStep?: (step: { name: string; label?: string; state: "start" | "done"; target?: string; ok?: boolean; durationMs?: number }) => void;
+}) => Promise<AiSendResult>;
 
 const readText = (k: string): string | null => {
   try {
@@ -49,23 +95,53 @@ const dropText = (k: string): boolean => {
   }
 };
 
-function loadChat(key: string): AiMsg[] {
-  return parseChat(readText(CHAT_KEY + key));
+function sanitizeSteps(raw: unknown): AiToolStep[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: AiToolStep[] = [];
+  for (const item of raw.slice(0, 40)) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Partial<AiToolStep>;
+    if (typeof obj.name !== "string" || typeof obj.label !== "string") continue;
+    const state = obj.state === "running" || obj.state === "done" || obj.state === "error" ? obj.state : "done";
+    out.push({
+      id: typeof obj.id === "string" && obj.id ? obj.id : `${obj.name}-${out.length}`,
+      name: obj.name,
+      label: obj.label,
+      state,
+      ...(typeof obj.target === "string" && obj.target ? { target: obj.target } : {}),
+      ...(typeof obj.durationMs === "number" && Number.isFinite(obj.durationMs) ? { durationMs: obj.durationMs } : {}),
+    });
+  }
+  return out.length ? out : undefined;
 }
 
-function parseChat(raw: string | null): AiMsg[] {
+export function parseChat(raw: string | null): AiMsg[] {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return []; // 旧版本 / 被手工改坏：当没有，别让页面崩
-    return parsed.filter(
-      (m): m is AiMsg =>
-        !!m && typeof m === "object" && typeof (m as AiMsg).content === "string" &&
-        ((m as AiMsg).role === "user" || (m as AiMsg).role === "assistant"),
-    );
+    const out: AiMsg[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const m = item as AiMsg;
+      if (typeof m.content !== "string" || (m.role !== "user" && m.role !== "assistant")) continue;
+      const steps = sanitizeSteps(m.steps);
+      out.push({
+        role: m.role,
+        content: m.content,
+        ...(typeof m.thinking === "string" && m.thinking ? { thinking: m.thinking } : {}),
+        ...(steps ? { steps } : {}),
+        ...(m.truncated === true ? { truncated: true } : {}),
+      });
+    }
+    return out;
   } catch {
     return [];
   }
+}
+
+function loadChat(key: string): AiMsg[] {
+  return parseChat(readText(CHAT_KEY + key));
 }
 
 /**
@@ -85,14 +161,61 @@ export function completeTurns(msgs: AiMsg[]): AiMsg[] {
   return out;
 }
 
+/** 提炼发往后端重建会话的精简历史：去掉未完成、截断回答以及系统/确认临时数据。 */
+export function compactClientHistory(msgs: AiMsg[]): { role: "user" | "assistant"; content: string }[] {
+  const completed = completeTurns(msgs);
+  const clean: { role: "user" | "assistant"; content: string }[] = [];
+  for (let i = 0; i < completed.length; i += 1) {
+    const m = completed[i]!;
+    if (m.truncated) {
+      if (clean.length && clean[clean.length - 1]?.role === "user") clean.pop();
+      continue;
+    }
+    const text = m.content.trim().slice(0, 3_000);
+    if (!text) continue;
+    clean.push({ role: m.role, content: text });
+  }
+  const tail = clean.slice(-12);
+  while (tail.length && tail[0]?.role !== "user") tail.shift();
+  const out: { role: "user" | "assistant"; content: string }[] = [];
+  let chars = 0;
+  for (let i = tail.length - 1; i >= 0; i -= 1) {
+    const item = tail[i]!;
+    if (chars + item.content.length > 12_000 && out.length >= 2) break;
+    out.unshift(item);
+    chars += item.content.length;
+  }
+  while (out.length && out[0]?.role !== "user") out.shift();
+  return out;
+}
+
 /**
  * 删掉一份对话的全部痕迹。
  * 🔴 由这里导出、而不是让调用方自己拼 `"vr-ai-chat:" + id` —— 键的前缀只有一处定义，
  *    否则删的时候少删一个（比如 epoch），下次新建同名对话会**继承上一条的后端线程**。
  */
+export const AI_CHAT_HYDRATED = "vr:ai-chat-hydrated";
+
+export function hydrateChatStorage(key: string, msgs: AiMsg[]): void {
+  saveChat(key, msgs);
+  if (typeof globalThis.dispatchEvent === "function" && typeof CustomEvent === "function") {
+    globalThis.dispatchEvent(new CustomEvent(AI_CHAT_HYDRATED, { detail: { key } }));
+  }
+}
+
 export function dropChat(key: string): void {
   dropText(CHAT_KEY + key);
   dropText(EPOCH_KEY + key);
+}
+
+function stripForStorage(m: AiMsg): AiMsg {
+  const clean: AiMsg = { role: m.role, content: m.content };
+  if (m.thinking) clean.thinking = m.thinking.slice(0, MAX_THINKING_PERSIST);
+  if (m.steps?.length) {
+    clean.steps = m.steps.map((s) => ({ ...s, state: s.state === "running" ? "done" : s.state }));
+  }
+  if (m.truncated) clean.truncated = true;
+  return clean;
 }
 
 export function saveChat(key: string, msgs: AiMsg[]): boolean {
@@ -100,7 +223,7 @@ export function saveChat(key: string, msgs: AiMsg[]): boolean {
   if (!keep.length) {
     return dropText(CHAT_KEY + key);
   }
-  return writeText(CHAT_KEY + key, JSON.stringify(keep.slice(-MAX_PERSISTED)));
+  return writeText(CHAT_KEY + key, JSON.stringify(keep.slice(-MAX_PERSISTED).map(stripForStorage)));
 }
 
 const sameMsg = (a: AiMsg, b: AiMsg) => a.role === b.role && a.content === b.content;
@@ -134,10 +257,6 @@ export function persistChat(key: string, sync: ChatSync, msgs: AiMsg[]): { msgs:
   const disk = readText(CHAT_KEY + key);
   const out = sync.key === key && disk !== sync.text ? mergeChat(parseChat(disk), sync.turns, msgs) ?? msgs : msgs;
   const saved = saveChat(key, out);
-  // 🔴 没存上就**不挪对齐点**:挪了的话,没存上的那几轮会被下一次合并当成「早已在存储里」,
-  //    别的标签页一写,它们就从界面和存储里一起消失(审计第二轮,D1 修复引入)
-  // 🔴 没存上也**不把合并结果交回去**:对齐点没动,合并结果再进下一次保存,别的标签页那轮会被再并一遍
-  //    (T0,B1,A1 → T0,B1,B1,A1),每次都是新数组,界面跟着一直刷新(Codex 审计第三轮 D4)。等存上了再显示合并结果
   return saved ? { msgs: out, saved, sync: chatSyncOf(key, out) } : { msgs, saved, sync };
 }
 
@@ -187,82 +306,232 @@ export function sessionId(key: string, epoch: number): string {
   return `p${h.toString(36)}-${slug || "x"}-${epoch}`.slice(0, 64);
 }
 
+interface StreamPatch {
+  text: string;
+  status: string;
+  thinking: string;
+  steps: AiToolStep[];
+}
+
+function advanceSliceLen(raw: string, shownLen: number, step: number): number {
+  let next = Math.min(raw.length, shownLen + Math.max(0, step));
+  if (next > 0 && next < raw.length) {
+    const code = raw.charCodeAt(next - 1);
+    if (code >= 0xd800 && code <= 0xdbff) next += 1;
+  }
+  return Math.min(raw.length, next);
+}
+
+interface LiveTurn {
+  question: string;
+  epoch: number;
+  ac: AbortController;
+  attached: boolean;
+  onSettle: ((payload: { reply: string; thinking: string; steps: AiToolStep[]; truncated?: boolean; pendingMeta?: unknown } | null, err: string | null) => void) | null;
+  rawText: string;
+  text: string;
+  status: string;
+  rawThinking: string;
+  thinking: string;
+  steps: AiToolStep[];
+  onStreamPatch: ((patch: StreamPatch) => void) | null;
+}
+
+const liveTurns = new Map<string, LiveTurn>();
+
+/** 显式中止某个键上的在途轮次（「删掉这条记录」用：删了就该停，而不是让结果复活）。 */
+export function abortLiveTurn(key: string): void {
+  const t = liveTurns.get(key);
+  if (!t) return;
+  liveTurns.delete(key);
+  t.ac.abort();
+}
+
+function detachSettle(key: string, turn: LiveTurn, reply: string, truncated?: boolean): void {
+  try {
+    if ((Number(readText(EPOCH_KEY + key) ?? 0) || 0) !== turn.epoch) return;
+    const disk = parseChat(readText(CHAT_KEY + key));
+    const finishedSteps = turn.steps.map((s) => ({ ...s, state: s.state === "running" ? "done" as const : s.state }));
+    const fullThinking = turn.rawThinking || turn.thinking;
+    saveChat(key, [
+      ...disk,
+      { role: "user", content: turn.question },
+      {
+        role: "assistant",
+        content: reply,
+        ...(fullThinking ? { thinking: fullThinking } : {}),
+        ...(finishedSteps.length ? { steps: finishedSteps } : {}),
+        ...(truncated ? { truncated: true } : {}),
+      },
+    ]);
+  } catch {
+    /* 存储坏了就不落盘：视图回来时至少还有界面这一份（若它还挂着） */
+  }
+}
+
 export interface AiChat {
   msgs: AiMsg[];
-  /**
-   * `msgs` 现在属于哪个 key。
-   * 🔴 换 key 之后有**一帧** `msgs` 还是上一份的（state 下一帧才生效）。调用方拿 msgs 去做
-   *    「记进目录」「生成标题」这类事之前，必须先用它对一下 ——
-   *    真踩过：点「新对话」之后，新的那条被写上了**上一条的标题**。
-   */
   key: string;
   loading: boolean;
   err: string | null;
   info: string | null;
-  /** 发一条；`decorate` 让调用方在真正发出去之前给消息加上下文（界面上仍显示原话） */
   submit: (text: string, decorate?: (q: string) => string) => Promise<void>;
   clear: () => void;
-  /** 中止在跑的请求（关面板时调）*/
   abort: () => void;
+  regenerate: (decorate?: (q: string) => string) => Promise<void>;
+  editAndResend: (msgIndex: number, newText: string, decorate?: (q: string) => string) => Promise<void>;
+  continueLast: (decorate?: (q: string) => string) => Promise<void>;
+  retryLast: (() => Promise<void>) | null;
+  patchPendingMeta: (msgIndex: number, updater: (prev: unknown) => unknown) => void;
 }
 
 export function useAiChat(key: string, send: AiSend): AiChat {
   const [epoch, setEpoch] = useState(0);
   const epochRef = useRef(epoch);
   epochRef.current = epoch;
-  /**
-   * key 与消息**放在同一个 state 里原子更新**。分成 msgs + 一个记录归属的 ref 的话，
-   * 换 key 那一帧 ref 已指向新 key 而 msgs 还是旧的（setState 下一帧才生效），
-   * 落盘守卫会误放行，把上一份对话写进这一份的键、覆盖掉它本来存着的。
-   */
   const [chat, setChat] = useState<{ key: string; msgs: AiMsg[] }>(() => ({ key, msgs: key ? loadChat(key) : [] }));
+  const chatRef = useRef(chat);
+  chatRef.current = chat;
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [failedAttempt, setFailedAttempt] = useState<{ text: string; decorate?: (q: string) => string; key: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  /**
-   * 提交权的**同步**锁。
-   * 🔴 不能只靠 `loading`：它是 state，同一事件里连点两次两个闭包看到的都是 false，
-   *    第二次会中止第一次，而第一次的 catch 判定为"被接管"不做清理 ——
-   *    界面上就留下一轮永远转圈的空气泡。ref 是同步的，抢得住。
-   */
-  /** 存**持有者**而不是布尔：布尔的话旧请求的 finally 会把新请求刚拿到的锁清掉。 */
   const submittingRef = useRef<AbortController | null>(null);
   const keyRef = useRef(key);
   keyRef.current = key;
   const sendRef = useRef(send);
   sendRef.current = send;
-  /** 本页上次和存储对齐的那一刻（见 persistChat） */
   const synced = useRef<ChatSync>({ key: "", text: null, turns: [] });
+  const attachedKeyRef = useRef("");
 
   const setMsgs = useCallback(
     (updater: AiMsg[] | ((prev: AiMsg[]) => AiMsg[])) =>
-      setChat((c) => ({ key: c.key, msgs: typeof updater === "function" ? updater(c.msgs) : updater })),
+      setChat((c) => {
+        const next = { key: c.key, msgs: typeof updater === "function" ? updater(c.msgs) : updater };
+        chatRef.current = next;
+        return next;
+      }),
     [],
   );
 
-  // 换 key = 换一份对话：把这一份存着的读进来，并**中止在跑的请求**
+  const detach = useCallback(() => {
+    const t = liveTurns.get(attachedKeyRef.current);
+    if (t) { t.attached = false; t.onSettle = null; t.onStreamPatch = null; }
+    attachedKeyRef.current = "";
+  }, []);
+
   useEffect(() => {
-    abortRef.current?.abort();
+    const onHydrated = (ev: Event) => {
+      const targetKey = (ev as CustomEvent<{ key?: string }>).detail?.key;
+      if (!targetKey || targetKey !== key || liveTurns.has(key)) return;
+      const reloaded = loadChat(key);
+      synced.current = chatSyncOf(key, reloaded);
+      const nextState = { key, msgs: reloaded };
+      chatRef.current = nextState;
+      setChat(nextState);
+    };
+    globalThis.addEventListener?.(AI_CHAT_HYDRATED, onHydrated);
+    return () => {
+      globalThis.removeEventListener?.(AI_CHAT_HYDRATED, onHydrated);
+    };
+  }, [key]);
+
+  useEffect(() => {
+    detach();
     abortRef.current = null;
     submittingRef.current = null;
     setLoading(false);
     setErr(null);
     setInfo(null);
-    setEpoch(Number(readText(EPOCH_KEY + key) ?? 0) || 0);
+    setFailedAttempt(null);
+    const storedEpoch = Number(readText(EPOCH_KEY + key) ?? 0) || 0;
+    setEpoch(storedEpoch);
     const loaded = key ? loadChat(key) : [];
     synced.current = chatSyncOf(key, loaded);
-    setChat({ key, msgs: loaded });
-  }, [key]);
+    const initial = { key, msgs: loaded };
+    chatRef.current = initial;
+    setChat(initial);
+    const live = key ? liveTurns.get(key) : undefined;
+    if (live && live.epoch === storedEpoch) {
+      live.attached = true;
+      live.text = live.rawText;
+      live.thinking = live.rawThinking;
+      attachedKeyRef.current = key;
+      abortRef.current = live.ac;
+      submittingRef.current = live.ac;
+      setLoading(true);
+      const takenOver = {
+        key,
+        msgs: [
+          ...loaded,
+          { role: "user" as const, content: live.question },
+          {
+            role: "assistant" as const,
+            content: live.text,
+            partial: true,
+            ...(live.status ? { status: live.status } : {}),
+            ...(live.thinking ? { thinking: live.thinking } : {}),
+            ...(live.steps.length ? { steps: live.steps } : {}),
+          },
+        ],
+      };
+      chatRef.current = takenOver;
+      setChat(takenOver);
+      live.onStreamPatch = (patch) => {
+        setMsgs((m) =>
+          m.map((msg, i) =>
+            i === m.length - 1 && msg.role === "assistant"
+              ? {
+                ...msg,
+                content: patch.text,
+                ...(patch.status ? { status: patch.status } : { status: undefined }),
+                ...(patch.thinking ? { thinking: patch.thinking } : {}),
+                ...(patch.steps.length ? { steps: patch.steps } : {}),
+              }
+              : msg,
+          ),
+        );
+      };
+      live.onSettle = (payload, settleErr) => {
+        if (payload && payload.reply.trim()) {
+          setMsgs((m) =>
+            m.map((msg, i) =>
+              i === m.length - 1 && msg.role === "assistant"
+                ? {
+                  role: "assistant",
+                  content: payload.reply,
+                  ...(payload.thinking ? { thinking: payload.thinking } : {}),
+                  ...(payload.steps.length ? { steps: payload.steps } : {}),
+                  ...(payload.truncated ? { truncated: true } : {}),
+                  ...(payload.pendingMeta !== undefined ? { pendingMeta: payload.pendingMeta } : {}),
+                }
+                : msg,
+            ),
+          );
+        } else {
+          setMsgs((m) => {
+            const last = m[m.length - 1];
+            if (!last || last.role !== "assistant") return m;
+            if (last.content) return m.map((msg, i) => (i === m.length - 1 ? { ...msg, status: undefined } : msg));
+            return m.slice(0, m[m.length - 2]?.role === "user" ? -2 : -1);
+          });
+          if (settleErr) setErr(settleErr);
+        }
+      };
+    }
+  }, [key, detach, setMsgs]);
 
-  // 落盘。守卫见上面 chat state 的注释：换 key 那一帧 chat.key 仍是旧值，与 key 不等
   useEffect(() => {
     if (!key || chat.key !== key) return;
-    // 另一个标签页在这之间存过同一份对话：并进来再存，并把合并结果显示出来（下一次这里看到存储没再变，就只是照存）
     const r = persistChat(key, synced.current, chat.msgs);
     synced.current = r.sync;
-    if (r.msgs !== chat.msgs) setChat({ key, msgs: r.msgs });
+    if (r.msgs !== chat.msgs) {
+      const next = { key, msgs: r.msgs };
+      chatRef.current = next;
+      setChat(next);
+    }
     setStorageWarning(!r.saved
       ? "浏览器存储空间不足或不可用，本次聊天未能保存。请先复制重要内容，再刷新或关闭页面。"
       : completeTurns(r.msgs).length > MAX_PERSISTED
@@ -270,18 +539,24 @@ export function useAiChat(key: string, send: AiSend): AiChat {
         : null);
   }, [key, chat]);
 
-  useEffect(() => () => abortRef.current?.abort(), []); // 卸载兜底
+  useEffect(() => () => detach(), [detach]);
 
   const abort = useCallback(() => {
+    const turnKey = attachedKeyRef.current || keyRef.current;
+    const turn = liveTurns.get(turnKey);
+    if (turn) {
+      liveTurns.delete(turnKey);
+      turn.ac.abort();
+    }
     const hadRequest = !!abortRef.current;
     abortRef.current?.abort();
     abortRef.current = null;
-    submittingRef.current = null;    // 不放锁的话，切走再切回来会永远发不出去
+    submittingRef.current = null;
     setLoading(false);
     if (hadRequest) {
       setMsgs((m) => completeTurns(m));
       setErr(null);
-      setInfo("已停止等待，并已请求中止本轮。已启动的后台研究需在研究页单独取消。");
+      setInfo("已停止等待，并已请求中止本轮。已启动的后台任务需在对应页面单独取消。");
     }
   }, [setMsgs]);
 
@@ -295,7 +570,8 @@ export function useAiChat(key: string, send: AiSend): AiChat {
     abort();
     setErr(null);
     setInfo(null);
-    setMsgs([]); // 存储里已经删了；落盘那边见空数组也只是再删一次
+    setFailedAttempt(null);
+    setMsgs([]);
     setEpoch(next);
   }, [abort, setMsgs]);
 
@@ -303,60 +579,222 @@ export function useAiChat(key: string, send: AiSend): AiChat {
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
-  const submit = useCallback(
-    async (text: string, decorate?: (q: string) => string) => {
-      const q = text.trim();
-      if (!q || loading || submittingRef.current) return;
+  const dispatchTurn = useCallback(
+    async (q: string, decorate?: (raw: string) => string, baseMsgsOverride?: AiMsg[], explicitSession?: string) => {
+      if (!q || submittingRef.current) return;
+      const startedKey = keyRef.current;
+      const stale = liveTurns.get(startedKey);
+      if (stale) {
+        liveTurns.delete(startedKey);
+        stale.ac.abort();
+      }
+      const baseMsgs = baseMsgsOverride ?? (chatRef.current.key === startedKey ? chatRef.current.msgs : []);
+      const historyForBackend = compactClientHistory(baseMsgs);
       const ac = new AbortController();
-      submittingRef.current = ac;      // 抢到提交权的是这一次
+      submittingRef.current = ac;
+      const turn: LiveTurn = {
+        question: q,
+        epoch: epochRef.current,
+        ac,
+        attached: true,
+        onSettle: null,
+        rawText: "",
+        text: "",
+        status: "正在连接模型…",
+        rawThinking: "",
+        thinking: "",
+        steps: [],
+        onStreamPatch: null,
+      };
+      liveTurns.set(startedKey, turn);
+      attachedKeyRef.current = startedKey;
       setErr(null);
       setInfo(null);
-      setMsgs((m) => [...m, { role: "user", content: q }, { role: "assistant", content: "", partial: true }]);
+      setFailedAttempt(null);
+      setMsgs([...baseMsgs, { role: "user", content: q }, { role: "assistant", content: "", partial: true, status: "正在连接模型…" }]);
       setLoading(true);
+      void import("./MarkdownView").then((m) => m.preloadMarkdown()).catch(() => {});
 
       const patchLast = (fn: (m: AiMsg) => AiMsg) =>
         setMsgs((m) => m.map((msg, i) => (i === m.length - 1 && msg.role === "assistant" ? fn(msg) : msg)));
 
       abortRef.current?.abort();
       abortRef.current = ac;
-      const startedKey = keyRef.current;
       const alive = () => abortRef.current === ac && !ac.signal.aborted;
 
+      const hasRaf = typeof requestAnimationFrame === "function";
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const rafFn = hasRaf ? requestAnimationFrame : (cb: () => void) => setTimeout(cb, 0);
+      const cancelRafFn = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : (id: number) => clearTimeout(id);
+      let streamRaf = 0;
+      const pushStream = () => {
+        if (liveTurns.get(startedKey) !== turn) return;
+        const stepsSnapshot = turn.steps.map((s) => ({ ...s }));
+        if (turn.onStreamPatch) {
+          turn.onStreamPatch({ text: turn.text, status: turn.status, thinking: turn.thinking, steps: stepsSnapshot });
+          return;
+        }
+        if (turn.attached && alive()) {
+          patchLast((m) => ({
+            ...m,
+            content: turn.text,
+            ...(turn.status ? { status: turn.status } : { status: undefined }),
+            ...(turn.thinking ? { thinking: turn.thinking } : {}),
+            ...(stepsSnapshot.length ? { steps: stepsSnapshot } : {}),
+          }));
+        }
+      };
+      const scheduleStream = () => {
+        if (streamRaf) return;
+        streamRaf = rafFn(() => {
+          streamRaf = 0;
+          if (liveTurns.get(startedKey) !== turn) return;
+          if (!hasRaf || reducedMotion) {
+            turn.text = turn.rawText;
+            turn.thinking = turn.rawThinking;
+          } else {
+            const textPending = turn.rawText.length - turn.text.length;
+            if (textPending > 0) {
+              const nextLen = advanceSliceLen(turn.rawText, turn.text.length, smoothStepChars(textPending));
+              turn.text = turn.rawText.slice(0, nextLen);
+            }
+            const thinkPending = turn.rawThinking.length - turn.thinking.length;
+            if (thinkPending > 0) {
+              const nextThinkLen = advanceSliceLen(
+                turn.rawThinking,
+                turn.thinking.length,
+                Math.max(6, Math.ceil(thinkPending / 3)),
+              );
+              turn.thinking = turn.rawThinking.slice(0, nextThinkLen);
+            }
+          }
+          pushStream();
+          if (
+            hasRaf &&
+            !reducedMotion &&
+            liveTurns.get(startedKey) === turn &&
+            (turn.text.length < turn.rawText.length || turn.thinking.length < turn.rawThinking.length)
+          ) {
+            scheduleStream();
+          }
+        }) as unknown as number;
+      };
+
       try {
-        const reply = await sendRef.current({
+        const rawOut = await sendRef.current({
           message: decorate ? decorate(q) : q,
-          session: sessionRef.current,
+          session: explicitSession ?? sessionRef.current,
           signal: ac.signal,
+          history: historyForBackend,
+          onDelta: (chunk) => {
+            turn.rawText += chunk;
+            turn.status = "";
+            scheduleStream();
+          },
+          onStatus: (status) => {
+            turn.status = status;
+            scheduleStream();
+          },
+          onThinking: (chunk) => {
+            turn.rawThinking += chunk;
+            if (!turn.rawText && (!turn.status || turn.status === "正在连接模型…")) {
+              turn.status = "深度思考中…";
+            }
+            scheduleStream();
+          },
+          onToolStep: (step) => {
+            if (step.state === "start") {
+              turn.steps.push({
+                id: `${step.name}-${turn.steps.length}`,
+                name: step.name,
+                label: step.label ?? step.name,
+                state: "running",
+                ...(step.target ? { target: step.target } : {}),
+              });
+            } else {
+              const idx = [...turn.steps].reverse().findIndex((s) => s.name === step.name && s.state === "running");
+              const realIdx = idx >= 0 ? turn.steps.length - 1 - idx : -1;
+              if (realIdx >= 0) {
+                const prev = turn.steps[realIdx]!;
+                turn.steps[realIdx] = {
+                  ...prev,
+                  state: step.ok === false ? "error" : "done",
+                  ...(step.target ? { target: step.target } : {}),
+                  ...(step.durationMs !== undefined ? { durationMs: step.durationMs } : {}),
+                };
+              } else {
+                turn.steps.push({
+                  id: `${step.name}-${turn.steps.length}`,
+                  name: step.name,
+                  label: step.label ?? step.name,
+                  state: step.ok === false ? "error" : "done",
+                  ...(step.target ? { target: step.target } : {}),
+                  ...(step.durationMs !== undefined ? { durationMs: step.durationMs } : {}),
+                });
+              }
+            }
+            scheduleStream();
+          },
         });
-        if (alive()) {
-          // 🔴 **空回答不算回答**。后端解析失败 / 空响应 / 降级都可能返回 ""，
-          //    照原样收下就会在界面上出现一个"正常结束的空气泡"，还会落盘、
-          //    并作为完整历史进入下一轮 —— 典型的把「没取到」渲染成正常结果。
-          if (!reply.trim()) throw new Error("模型没有返回内容（空回答）");
+        if (streamRaf) { cancelRafFn(streamRaf); streamRaf = 0; }
+        const reply = typeof rawOut === "string" ? rawOut : rawOut.reply;
+        const truncated = typeof rawOut === "string" ? false : Boolean(rawOut.truncated);
+        const pendingMeta = typeof rawOut === "string" ? undefined : rawOut.pendingMeta;
+        if (!reply.trim()) throw new Error("模型没有返回内容（空回答）");
+        const fullThinking = turn.rawThinking || turn.thinking;
+        const finalSteps = turn.steps.map((s) => ({ ...s, state: s.state === "running" ? "done" as const : s.state }));
+        const settled = liveTurns.get(startedKey) === turn;
+        if (!settled) {
+          // already aborted/replaced
+        } else if (alive() && turn.attached && !turn.onSettle) {
           patchLast((m) => {
-            const { partial: _drop, ...rest } = m;
-            return { ...rest, content: reply };
+            const { partial: _drop, status: _status, ...rest } = m;
+            return {
+              ...rest,
+              content: reply,
+              ...(fullThinking ? { thinking: fullThinking } : {}),
+              ...(finalSteps.length ? { steps: finalSteps } : {}),
+              ...(truncated ? { truncated: true } : { truncated: undefined }),
+              ...(pendingMeta !== undefined ? { pendingMeta } : {}),
+            };
           });
+          liveTurns.delete(startedKey);
+        } else if (turn.onSettle) {
+          turn.onSettle({ reply, thinking: fullThinking, steps: finalSteps, truncated, pendingMeta }, null);
+          liveTurns.delete(startedKey);
+        } else {
+          detachSettle(startedKey, turn, reply, truncated);
+          liveTurns.delete(startedKey);
         }
       } catch (e) {
-        // 三种"不该清理"要分开判：被更新的请求接管了（别删人家的气泡）、对话已经换掉了（别动新对话）、
-        // 面板被关闭（abortRef 被置 null 但对话没变 → **仍要清理**，否则空气泡会被持久化）
-        const superseded = abortRef.current !== null && abortRef.current !== ac;
-        if (!superseded && keyRef.current === startedKey) {
-          setMsgs((m) => {
-            const last = m[m.length - 1];
-            if (!last || last.role !== "assistant" || last.content) return m;
-            // 只删空气泡会留下一个孤立的提问，下一轮就是连续两条用户发言
-            return m.slice(0, m[m.length - 2]?.role === "user" ? -2 : -1);
-          });
-          if (!ac.signal.aborted && !(e instanceof Error && e.name === "AbortError")) {
-            setErr(e instanceof Error ? e.message : "对话失败");
+        if (streamRaf) { cancelRafFn(streamRaf); streamRaf = 0; }
+        const settled = liveTurns.get(startedKey) === turn;
+        const msgText = e instanceof Error ? e.message : "对话失败";
+        if (settled && turn.onSettle) {
+          turn.onSettle(null, msgText);
+          liveTurns.delete(startedKey);
+        } else if (settled && !turn.attached) {
+          liveTurns.delete(startedKey);
+        } else if (settled) {
+          const superseded = abortRef.current !== null && abortRef.current !== ac;
+          if (!superseded && keyRef.current === startedKey) {
+            setMsgs((m) => {
+              const last = m[m.length - 1];
+              if (!last || last.role !== "assistant") return m;
+              if (last.content) return m.map((msg, i) => (i === m.length - 1 ? { ...msg, status: undefined } : msg));
+              return m.slice(0, m[m.length - 2]?.role === "user" ? -2 : -1);
+            });
+            if (!ac.signal.aborted && !(e instanceof Error && e.name === "AbortError")) {
+              setErr(msgText);
+              setFailedAttempt({ text: q, decorate, key: startedKey });
+            }
           }
+          liveTurns.delete(startedKey);
         }
       } finally {
-        // 🔴 只放**自己**那把锁。无条件放的话：A 被 abort → 锁已放 → B 上锁 →
-        //    A 的 finally 迟到，把 B 的锁也清了 → 又能重复提交，竞态原样回来。
-        //    （与 useArchiveThenRefresh 的 busyRun 是同一条规矩。）
         if (submittingRef.current === ac) submittingRef.current = null;
         if (abortRef.current === ac) {
           abortRef.current = null;
@@ -364,8 +802,101 @@ export function useAiChat(key: string, send: AiSend): AiChat {
         }
       }
     },
-    [loading, setMsgs],
+    [setMsgs],
   );
 
-  return { msgs: chat.msgs, key: chat.key, loading, err, info: [storageWarning, info].filter(Boolean).join(" ") || null, submit, clear, abort };
+  const submit = useCallback(
+    async (text: string, decorate?: (q: string) => string) => {
+      const q = text.trim();
+      if (!q || loading || submittingRef.current) return;
+      await dispatchTurn(q, decorate);
+    },
+    [dispatchTurn, loading],
+  );
+
+  const regenerate = useCallback(
+    async (decorate?: (q: string) => string) => {
+      if (loading || submittingRef.current) return;
+      const cur = chatRef.current;
+      if (cur.key !== keyRef.current) return;
+      const completed = completeTurns(cur.msgs);
+      if (completed.length < 2 || completed[completed.length - 1]?.role !== "assistant") return;
+      const ask = completed[completed.length - 2];
+      if (!ask || ask.role !== "user") return;
+      const prefix = completed.slice(0, -2);
+      const next = nextEpoch(keyRef.current, epochRef.current);
+      if (writeText(EPOCH_KEY + keyRef.current, String(next))) {
+        epochRef.current = next;
+        setEpoch(next);
+      }
+      await dispatchTurn(ask.content, decorate, prefix, sessionId(keyRef.current, epochRef.current));
+    },
+    [dispatchTurn, loading],
+  );
+
+  const editAndResend = useCallback(
+    async (msgIndex: number, newText: string, decorate?: (q: string) => string) => {
+      const q = newText.trim();
+      if (!q || loading || submittingRef.current) return;
+      const cur = chatRef.current;
+      if (cur.key !== keyRef.current) return;
+      const target = cur.msgs[msgIndex];
+      if (!target || target.role !== "user") return;
+      const prefix = completeTurns(cur.msgs.slice(0, msgIndex));
+      const next = nextEpoch(keyRef.current, epochRef.current);
+      if (writeText(EPOCH_KEY + keyRef.current, String(next))) {
+        epochRef.current = next;
+        setEpoch(next);
+      }
+      await dispatchTurn(q, decorate, prefix, sessionId(keyRef.current, epochRef.current));
+    },
+    [dispatchTurn, loading],
+  );
+
+  const continueLast = useCallback(
+    async (decorate?: (q: string) => string) => {
+      if (loading || submittingRef.current) return;
+      const cur = chatRef.current;
+      if (cur.key !== keyRef.current) return;
+      const last = cur.msgs[cur.msgs.length - 1];
+      if (!last || last.role !== "assistant" || !last.truncated) return;
+      const anchor = last.content.slice(-240).trim();
+      const prompt = `请紧接刚才被截断的末尾继续写完，不要重复前文。前文末尾片段如下：\n…${anchor}`;
+      await dispatchTurn(prompt, decorate);
+    },
+    [dispatchTurn, loading],
+  );
+
+  const patchPendingMeta = useCallback(
+    (msgIndex: number, updater: (prev: unknown) => unknown) => {
+      setMsgs((m) =>
+        m.map((msg, i) => (i === msgIndex ? { ...msg, pendingMeta: updater(msg.pendingMeta) } : msg)),
+      );
+    },
+    [setMsgs],
+  );
+
+  const retryLast = useMemo(() => {
+    if (!failedAttempt || failedAttempt.key !== key || loading) return null;
+    return async () => {
+      if (loading || submittingRef.current) return;
+      await dispatchTurn(failedAttempt.text, failedAttempt.decorate);
+    };
+  }, [dispatchTurn, failedAttempt, key, loading]);
+
+  return {
+    msgs: chat.msgs,
+    key: chat.key,
+    loading,
+    err,
+    info: [storageWarning, info].filter(Boolean).join(" ") || null,
+    submit,
+    clear,
+    abort,
+    regenerate,
+    editAndResend,
+    continueLast,
+    retryLast,
+    patchPendingMeta,
+  };
 }

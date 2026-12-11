@@ -14,15 +14,15 @@ import { z } from "zod";
 import { assistantTurn } from "./assistant_turn.ts";
 import { lightChatTurn } from "./light_chat.ts";
 import { chatLengthProblem } from "./page_context.ts";
-import { NUMBER_GATE_RULE, gateNumbers } from "./number_gate.ts";
+import { gateNumbers, numberGateRuleText } from "./number_gate.ts";
 import type { AssistantTool, ToolCite, ToolReceipt } from "./assistant_bridge.ts";
 
-import { FETCH_ENV_KEYS, RUN_ID_RE, stages as packStages, fetchEnv } from "./config.ts";
+import { FETCH_ENV_KEYS, RUN_ID_RE, aiRedlineDisabled, aiThinkingDisabled, stages as packStages, fetchEnv } from "./config.ts";
 import { researchFailure } from "./research_failure.ts";
 import { runAlerts, InsufficientRunsError, type AlertDiff } from "./alerts.ts";
 import { NOFOLLOW_FLAG, nowIso, readJson, readJsonIfExists, writeJson } from "./fsutil.ts";
-import { ChatError, REPLY_TRUNCATED, applyGate, chatSend as chatSendCore, llmProbe as llmProbeCore, parseHeadlineTranslationReply, prepareHeadlineTranslation, translateHeadlines as translateHeadlinesCore, type ChatTurnResult, type HeadlineTranslationResult, type LlmProbeResult } from "./chat.ts";
-import { DirectTransportError, chatCompletion } from "./engines/direct_transport.ts";
+import { ChatError, REPLY_TRUNCATED, applyGate, chatSend as chatSendCore, createGatedLineEmitter, llmProbe as llmProbeCore, parseHeadlineTranslationReply, prepareHeadlineTranslation, translateHeadlines as translateHeadlinesCore, type ChatStreamEvent, type ChatTurnResult, type HeadlineTranslationResult, type LlmProbeResult } from "./chat.ts";
+import { DirectTransportError, chatCompletion, chatCompletionStream } from "./engines/direct_transport.ts";
 import { REQUEST_LLM_META_VAR, RUNTIME_KEY_VAR, assertExecutionMode, defaultLlm, requestLlmMeta, resolveDirectProvider, resolveRuntimeProvider, resolveSelectedRuntime, runtimeSourceFingerprint, RuntimeProviderError, templateMatrix, type LlmOverride, type DefaultSourceOptions } from "./runtime_provider.ts";
 import { DebateError, MAX_DEBATE_MESSAGE, DEBATE_TURN_TIMEOUT_MS, advanceDebate, startDebate, type DebateState } from "./debate.ts";
 import { IngestError, MAX_TOTAL_BYTES, ingestFiles as ingestFilesCore, type IngestFileInput, type IngestResult } from "./ingest.ts";
@@ -62,6 +62,11 @@ export interface ServiceContext {
    * fetchEndpoint,拦在路由层等于"换个入口就绕过去了"(2026-10-16 全检一遗留项)。
    */
   publicIp?: string;
+  /** 注册用户多租户隔离标识；admin 与本机直连为 undefined，继续复用 dataRoot */
+  userId?: string;
+  userDataRoot?: string;
+  userRole?: "visitor" | "user" | "admin";
+  userReportQuotaMb?: number;
 }
 
 export function repoRootFromHere(): string {
@@ -187,6 +192,14 @@ export function safePath(ctx: Pick<ServiceContext, "dataRoot">, ...segments: str
   return abs;
 }
 
+export function userRoot(ctx: Pick<ServiceContext, "dataRoot" | "userDataRoot">): string {
+  return ctx.userDataRoot ?? ctx.dataRoot;
+}
+
+export function safeUserPath(ctx: Pick<ServiceContext, "dataRoot" | "userDataRoot">, ...segments: string[]): string {
+  return safePath({ dataRoot: userRoot(ctx) }, ...segments);
+}
+
 const rel = (ctx: Pick<ServiceContext, "dataRoot">, p: string) => path.relative(path.resolve(ctx.dataRoot), p).split(path.sep).join("/");
 
 /**
@@ -304,6 +317,12 @@ export async function fetchEndpoint(
     archive?: boolean;
     /** 预取器自己的调用(见 warm.ts):**不计入"热读"** —— 否则预取会把每条条目永远保鲜下去 */
     warm?: boolean;
+    /**
+     * 日终后「先给旧快照、后台再刷」的闸门(ISO 时间)。
+     * 只有 `fetched_at` **不早于**它的快照才允许这样给 —— 日终后取到的那一份是当天的最终读数,
+     * 宽限几分钟不会改变结论;日内取的(早于闸门)一律不宽限,那时数字还在变。
+     */
+    serve_stale_after?: string;
     consistency?: Consistency;
     signal?: AbortSignal;
   },
@@ -355,6 +374,22 @@ export async function fetchEndpoint(
   const hit = readSnapshot<FetchResult>(ctx.dataRoot, snapKey);
   if (snapshotUsable(hit, consistency, epMaxAge)) {
     return { ...(hit as NonNullable<typeof hit>).payload, cached: true, fetched_at: (hit as NonNullable<typeof hit>).fetched_at };
+  }
+  // 日终后的宽限:快照超过端点上限了,但它是**当天日终后取的**(最终读数)⇒ 先给,后台再刷
+  if (req.serve_stale_after && hit && consistency.mode !== "fresh" && epMaxAge !== 0) {
+    const fetchedAt = Date.parse(String(hit.fetched_at ?? ""));
+    const floorAt = Date.parse(req.serve_stale_after);
+    if (Number.isFinite(fetchedAt) && Number.isFinite(floorAt) && fetchedAt >= floorAt) {
+      const lastAt = serveStaleRefreshAt.get(snapKey) ?? 0;
+      if (Date.now() - lastAt >= SERVE_STALE_REFRESH_MIN_MS) {
+        serveStaleRefreshAt.set(snapKey, Date.now());
+        // 后台补新的:不计热读、不吃公开 IP 额度(与预取同待遇),失败了就等下一次
+        void fetchEndpoint({ ...ctx, publicIp: undefined }, {
+          ...req, serve_stale_after: undefined, consistency: { mode: "fresh" }, warm: true, signal: undefined,
+        }).catch(() => {});
+      }
+      return { ...hit.payload, cached: true, fetched_at: hit.fetched_at };
+    }
   }
   if (consistency.mode === "cache_only") {
     throw new ServiceError("no_snapshot", `端点 ${ep.id} 没有可用快照,而本次要求只读缓存(不联网)`);
@@ -781,9 +816,10 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
     }
   }
   const runId = req.run_id !== undefined ? assertRunId(req.run_id) : `${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 15)}-${symbol}-${crypto.randomUUID().slice(0, 8)}`;
-  const runDir = safePath(ctx, "runs", runId);
-  fs.mkdirSync(safePath(ctx, "logs"), { recursive: true });
-  const log = safePath(ctx, "logs", `${runId}.log`);  // 最终文件也经 safePath(已存在且为链接 → 拒绝)
+  const uRoot = userRoot(ctx);
+  const runDir = safeUserPath(ctx, "runs", runId);
+  fs.mkdirSync(safeUserPath(ctx, "logs"), { recursive: true });
+  const log = safeUserPath(ctx, "logs", `${runId}.log`);  // 最终文件也经 safePath(已存在且为链接 → 拒绝)
   const argv = [path.join(ctx.repoRoot, "orchestrator", "src", "run.ts"), "--symbol", symbol, "--run-id", runId, "--python", ctx.python, "--endpoints", scope, "--knowledge", kn];
   if (companyName) argv.push("--company-name", companyName);
   if (market) argv.push("--market", market);
@@ -806,7 +842,8 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
     throw new ServiceError("invalid_task_context", "Deep 资料版本范围无效");
   }
   const childEnv = researchEnv();
-  childEnv.VRA_DATA_ROOT = path.resolve(ctx.dataRoot);
+  childEnv.VRA_DATA_ROOT = path.resolve(uRoot);
+  if (ctx.userDataRoot) childEnv.VRA_SHARED_DATA_ROOT = path.resolve(ctx.dataRoot);
   // 干跑(no_agent)不调大脑,也就不要求配好 AI 来源
   if (req.no_agent !== true) Object.assign(childEnv, researchRuntimeEnv(ctx, runtimeLlm));
   if (taskObjective) childEnv.VRA_TASK_OBJECTIVE = taskObjective;
@@ -816,20 +853,20 @@ export function startResearch(ctx: ServiceContext, req: { symbol: string; compan
   let control: ReturnType<typeof reserveResearch> | undefined;
   try {
     if (fs.existsSync(runDir) && fs.readdirSync(runDir).length) throw new ServiceError("run_exists", "研究编号已使用，请创建新的研究");
-    control = reserveResearch(ctx.dataRoot, runId);
+    control = reserveResearch(uRoot, runId);
     fs.mkdirSync(runDir, { recursive: true });
     childEnv.VRA_RESEARCH_CONTROL_TOKEN = control.token;
     const child = spawn(ctx.node, argv, { cwd: ctx.repoRoot, detached: true, windowsHide: true, stdio: ["ignore", out, out], env: childEnv });
     const failed = () => {
-      try { updateResearchControl(ctx.dataRoot, runId, control!.token, "failed"); }
+      try { updateResearchControl(uRoot, runId, control!.token, "failed"); }
       catch (e) { console.error(`[research] 无法记录进程退出:${redact(String(e), 160)}`); }
     };
     child.once("error", failed);
     child.once("close", failed);
     child.unref();
-    return { run_id: runId, run_dir: rel(ctx, runDir), log: rel(ctx, log), pid: child.pid };
+    return { run_id: runId, run_dir: rel({ dataRoot: uRoot }, runDir), log: rel({ dataRoot: uRoot }, log), pid: child.pid };
   } catch (e) {
-    if (control) updateResearchControl(ctx.dataRoot, runId, control.token, "failed");
+    if (control) updateResearchControl(uRoot, runId, control.token, "failed");
     if (e instanceof ResearchControlError) throw new ServiceError(e.code, e.message);
     throw e;
   } finally {
@@ -841,18 +878,19 @@ export interface RunStatus { run_id: string; exists: boolean; status: string | n
 
 function runDirOf(ctx: ServiceContext, runId: unknown): { id: string; dir: string } {
   const id = assertRunId(runId);
-  return { id, dir: safePath(ctx, "runs", id) };
+  return { id, dir: safeUserPath(ctx, "runs", id) };
 }
 
 export function researchStatus(ctx: ServiceContext, runId: string, lastEvents = 8): RunStatus {
   reapThrottled(ctx);
+  const uRoot = userRoot(ctx);
   const { id, dir: runDir } = runDirOf(ctx, runId);
-  const control = readResearchControl(ctx.dataRoot, id);
-  const decision = control && !control.finished_at ? researchDecision(ctx.dataRoot, id) : null;
+  const control = readResearchControl(uRoot, id);
+  const decision = control && !control.finished_at ? researchDecision(uRoot, id) : null;
   const controlStatus = control?.finished_at ? control.state : decision === "cancel" ? "cancelling" : decision === "finalize" ? "finalizing" : control ? "running" : null;
   if (!fs.existsSync(runDir)) return { run_id: id, exists: !!control, status: controlStatus, exit_code: control?.finished_at ? 3 : null, stages: [], evidence_count: null, calculation_count: null, finished_at: control?.finished_at ?? null, last_events: [], report: false, viewer: null };
-  const m = readJsonIfExists<Record<string, unknown>>(safePath(ctx, "runs", id, "manifest.json"));
-  const evPath = safePath(ctx, "runs", id, "events.jsonl");
+  const m = readJsonIfExists<Record<string, unknown>>(safeUserPath(ctx, "runs", id, "manifest.json"));
+  const evPath = safeUserPath(ctx, "runs", id, "events.jsonl");
   let events: Record<string, unknown>[] = [];
   if (fs.existsSync(evPath)) {
     const n = Math.min(Math.max(Number(lastEvents) || 8, 1), 50);
@@ -860,10 +898,10 @@ export function researchStatus(ctx: ServiceContext, runId: string, lastEvents = 
     events = lines.slice(-n).map((l) => { try { return JSON.parse(l) as Record<string, unknown>; } catch { return { raw: l.slice(0, 200) }; } });
   }
   const stages = ((m?.stages as { stage: string; status: string; attempts: number }[] | undefined) ?? []).map((s) => ({ stage: s.stage, status: s.status, attempts: s.attempts }));
-  const viewer = fs.existsSync(safePath(ctx, "runs", id, "viewer.html")) ? `runs/${id}/viewer.html` : null;
+  const viewer = fs.existsSync(safeUserPath(ctx, "runs", id, "viewer.html")) ? `runs/${id}/viewer.html` : null;
   const status = m?.finished_at ? manifestCompletion(m).status : controlStatus ?? manifestCompletion(m).status;
   return { run_id: id, exists: true, status, exit_code: m?.finished_at ? (m.exit_code as number) : control?.finished_at ? 3 : null, stages, evidence_count: (m?.evidence_count as number) ?? null, calculation_count: (m?.calculation_count as number) ?? null,
-    finished_at: (m?.finished_at as string) ?? control?.finished_at ?? null, last_events: events, report: fs.existsSync(safePath(ctx, "runs", id, "report.md")), viewer,
+    finished_at: (m?.finished_at as string) ?? control?.finished_at ?? null, last_events: events, report: fs.existsSync(safeUserPath(ctx, "runs", id, "report.md")), viewer,
     failure: status === "failed" ? researchFailure(m?.failure_code) : null };
 }
 
@@ -871,14 +909,14 @@ export function cancelResearch(ctx: ServiceContext, runId: unknown): RunStatus {
   const id = assertRunId(runId);
   const status = researchStatus(ctx, id);
   if (status.finished_at) return status;
-  try { requestResearchCancellation(ctx.dataRoot, id); }
+  try { requestResearchCancellation(userRoot(ctx), id); }
   catch (e) { if (e instanceof ResearchControlError) throw new ServiceError(e.code, e.message); throw e; }
   return researchStatus(ctx, id);
 }
 
 export function readRunFile(ctx: ServiceContext, runId: string, name: "manifest.json" | "report.md" | "report_appendix.md" | "viewer.html"): string | null {
   const { id } = runDirOf(ctx, runId);
-  const p = safePath(ctx, "runs", id, name);
+  const p = safeUserPath(ctx, "runs", id, name);
   if (!fs.existsSync(p) || !fs.lstatSync(p).isFile()) return null;
   // The viewer embeds the report too. Keep rejected drafts on disk for diagnosis,
   // but never expose them through any public report-reading entry point.
@@ -890,7 +928,7 @@ export function readRunFile(ctx: ServiceContext, runId: string, name: "manifest.
  * Legacy manifests may omit gate/final_errors. This is not a tamper-proof seal.
  */
 function reportCompletion(ctx: ServiceContext, id: string): { ready: boolean; status: string | null } {
-  const m = readJsonIfExists<Record<string, unknown>>(safePath(ctx, "runs", id, "manifest.json"));
+  const m = readJsonIfExists<Record<string, unknown>>(safeUserPath(ctx, "runs", id, "manifest.json"));
   return manifestCompletion(m);
 }
 
@@ -908,7 +946,7 @@ function manifestCompletion(m: Record<string, unknown> | null): { ready: boolean
 export function getReport(ctx: ServiceContext, runId: string): { run_id: string; report: string | null; appendix: string | null; availability: "ready" | "unvalidated" | "missing"; run_status: string | null } {
   const { id } = runDirOf(ctx, runId);
   const completion = reportCompletion(ctx, id);
-  const p = safePath(ctx, "runs", id, "report.md");
+  const p = safeUserPath(ctx, "runs", id, "report.md");
   const exists = fs.existsSync(p) && fs.lstatSync(p).isFile();
   const report = exists && completion.ready ? readRunFile(ctx, id, "report.md") : null;
   return { run_id: id, report, appendix: report !== null ? readRunFile(ctx, id, "report_appendix.md") : null,
@@ -917,13 +955,13 @@ export function getReport(ctx: ServiceContext, runId: string): { run_id: string;
 
 export function getEvidence(ctx: ServiceContext, runId: string, filter: { field?: string; source?: string; q?: string; limit?: number } = {}): { run_id: string; total: number; items: Record<string, unknown>[] } {
   const { id } = runDirOf(ctx, runId);
-  const merged = readJsonIfExists<Record<string, unknown>[] | { evidence: Record<string, unknown>[] }>(safePath(ctx, "runs", id, "evidence.json"));
+  const merged = readJsonIfExists<Record<string, unknown>[] | { evidence: Record<string, unknown>[] }>(safeUserPath(ctx, "runs", id, "evidence.json"));
   const items: Record<string, unknown>[] = Array.isArray(merged) ? merged : (merged?.evidence ?? []);
   if (!items.length) {
-    const fdir = safePath(ctx, "runs", id, "fetch");
+    const fdir = safeUserPath(ctx, "runs", id, "fetch");
     if (fs.existsSync(fdir)) for (const f of fs.readdirSync(fdir)) {
       if (!f.endsWith(".json") || f.startsWith("_")) continue;
-      const env = readJsonIfExists<{ evidence?: Record<string, unknown>[] }>(safePath(ctx, "runs", id, "fetch", f));
+      const env = readJsonIfExists<{ evidence?: Record<string, unknown>[] }>(safeUserPath(ctx, "runs", id, "fetch", f));
       items.push(...(env?.evidence ?? []));
     }
   }
@@ -955,7 +993,7 @@ export function compareRuns(ctx: ServiceContext, runId: string): { run_id: strin
   const { id } = runDirOf(ctx, runId);
   const manifestOf = (d: string): Record<string, unknown> | null => {
     try {
-      const mp = safePath(ctx, "runs", d, "manifest.json");
+      const mp = safeUserPath(ctx, "runs", d, "manifest.json");
       return fs.existsSync(mp) && fs.lstatSync(mp).isFile() ? readJsonIfExists<Record<string, unknown>>(mp) : null;
     } catch { return null; }   // 清单是链接 / 读不出来 → 不算
   };
@@ -982,7 +1020,7 @@ export function compareRuns(ctx: ServiceContext, runId: string): { run_id: strin
   return {
     run_id: id,
     // 状态和归档列表同一个判据(取消的写取消,而不是清单里残留的状态)
-    runs: all.map(({ id: d, m }) => ({ ...runMetrics(safePath(ctx, "runs", d)), run_id: d, status: manifestCompletion(m).status })),
+    runs: all.map(({ id: d, m }) => ({ ...runMetrics(safeUserPath(ctx, "runs", d)), run_id: d, status: manifestCompletion(m).status })),
     omitted: peers.length - kept.length,
   };
 }
@@ -1010,7 +1048,7 @@ export function evidenceAlerts(
       ...(req.base ? { base: req.base } : {}),
       ...(req.next ? { next: req.next } : {}),
       repoRoot: ctx.repoRoot,
-      dataRoot: ctx.dataRoot,
+      dataRoot: userRoot(ctx),
       persist: false,
     });
     return { symbol, base: r.base, next: r.next, diffs: r.diffs };
@@ -1031,7 +1069,7 @@ export function runCompanyName(ctx: ServiceContext, runId: string): string | nul
   // 名称从哪几份取数里找由垂类声明(Plugin.runNameSources),Core 不认识具体端点
   for (const src of currentPlugin().runNameSources ?? []) {
     try {
-      const file = safePath(ctx, "runs", runId, "fetch", src.file);
+      const file = safeUserPath(ctx, "runs", runId, "fetch", src.file);
       if (!fs.existsSync(file) || !fs.lstatSync(file).isFile()) continue;
       const envelope = readJsonIfExists<{ evidence?: unknown; extra?: { name?: unknown } }>(file);
       if (!Array.isArray(envelope?.evidence)) continue;
@@ -1096,7 +1134,8 @@ export interface InterruptedRun { run_id: string; state: "failed" | "cancelled";
 export function reconcileInterruptedRuns(ctx: ServiceContext, now = Date.now()): InterruptedRun[] {
   const staleMs = runStaleMs();
   if (staleMs <= 0) return [];
-  const controlRoot = safePath(ctx, "research-control");
+  const uRoot = userRoot(ctx);
+  const controlRoot = safeUserPath(ctx, "research-control");
   let ids: string[];
   try {
     ids = fs.readdirSync(controlRoot).filter((d) => RUN_ID_RE.test(d));
@@ -1104,24 +1143,24 @@ export function reconcileInterruptedRuns(ctx: ServiceContext, now = Date.now()):
   const reaped: InterruptedRun[] = [];
   for (const id of ids) {
     try {
-      const control = readResearchControl(ctx.dataRoot, id);
+      const control = readResearchControl(uRoot, id);
       if (!control || control.finished_at || (control.state !== "starting" && control.state !== "running")) continue;
-      const runDir = safePath(ctx, "runs", id);
+      const runDir = safeUserPath(ctx, "runs", id);
       const idleFrom = latestMtimeMs(
-        safePath(ctx, "research-control", id, "owner.json"),
+        safeUserPath(ctx, "research-control", id, "owner.json"),
         runDir,
         path.join(runDir, "events.jsonl"),
         path.join(runDir, "manifest.json"),
       );
       if (!idleFrom || now - idleFrom <= staleMs) continue;   // 有活动(或从没写过东西):不动它
-      const cancelled = researchDecision(ctx.dataRoot, id) === "cancel";
+      const cancelled = researchDecision(uRoot, id) === "cancel";
       const state: "failed" | "cancelled" = cancelled ? "cancelled" : "failed";
       const idleMinutes = Math.round((now - idleFrom) / 60_000);
       const why = cancelled
         ? `运行进程已不在(服务重启或进程被杀),取消按用户请求为准(静默 ${idleMinutes} 分钟)`
         : `运行进程已不在(服务重启或进程被杀),本次运行中断(静默 ${idleMinutes} 分钟)`;
       // ① 控制记录落终态(updateResearchControl 自带"已有 finished_at 就不动"的保护)
-      updateResearchControl(ctx.dataRoot, id, control.token, state);
+      updateResearchControl(uRoot, id, control.token, state);
       // ② 清单补结束时间与失败码 —— 前端靠它判"终态可删",报告靠它说明为什么停下
       const mp = path.join(runDir, "manifest.json");
       if (fs.existsSync(mp)) {
@@ -1151,8 +1190,9 @@ const lastReapAtByRoot = new Map<string, number>();
 
 /** 读路径上顺手收尸(节流 60 秒):列表 / 状态看到的就是此刻的真相。收尸失败不能拖垮列表。 */
 function reapThrottled(ctx: ServiceContext): void {
-  if (Date.now() - (lastReapAtByRoot.get(ctx.dataRoot) ?? 0) < 60_000) return;
-  lastReapAtByRoot.set(ctx.dataRoot, Date.now());
+  const key = userRoot(ctx);
+  if (Date.now() - (lastReapAtByRoot.get(key) ?? 0) < 60_000) return;
+  lastReapAtByRoot.set(key, Date.now());
   try {
     const done = reconcileInterruptedRuns(ctx);
     for (const r of done) console.error(`[reap] 运行 ${r.run_id} 收口为 ${r.state}(静默 ${r.idle_minutes} 分钟):worker 已不在`);
@@ -1162,19 +1202,20 @@ function reapThrottled(ctx: ServiceContext): void {
 export function listRuns(ctx: ServiceContext, limit = 50): {
  run_id: string; status: string | null; symbol: string | null; name: string | null; market: string | null; started_at: string | null; finished_at: string | null; stages_done: number | null; stages_total: number | null; test_scenario: boolean }[] {
   reapThrottled(ctx);   // 列表就是此刻的真相:先把已经没人在跑的收成终态(节流 60 秒)
-  const root = path.join(path.resolve(ctx.dataRoot), "runs");
+  const uRoot = userRoot(ctx);
+  const root = path.join(path.resolve(uRoot), "runs");
   if (!fs.existsSync(root)) return [];
   const n = Math.min(Math.max(Number(limit) || 50, 1), 500);
   return fs.readdirSync(root).filter((d) => RUN_ID_RE.test(d) && fs.lstatSync(path.join(root, d)).isDirectory()).sort().reverse().slice(0, n).map((d) => {
     let m: Record<string, unknown> | null = null;
-    try { const mp = safePath(ctx, "runs", d, "manifest.json"); if (fs.existsSync(mp) && fs.lstatSync(mp).isFile()) m = readJsonIfExists<Record<string, unknown>>(mp); } catch { m = null; }  // manifest 是链接 → 当作不可读
+    try { const mp = safeUserPath(ctx, "runs", d, "manifest.json"); if (fs.existsSync(mp) && fs.lstatSync(mp).isFile()) m = readJsonIfExists<Record<string, unknown>>(mp); } catch { m = null; }  // manifest 是链接 → 当作不可读
     // 阶段明细读不出来时给 null,**不给 0** —— 0 会被读成"一个阶段都没跑",而真相是"不知道"
     const st = Array.isArray(m?.stages) ? (m.stages as { status?: unknown }[]) : null;
     let controlStatus: string | null = null;
     let controlFinished: string | null = null;
     try {
-      const control = readResearchControl(ctx.dataRoot, d);
-      const decision = control && !control.finished_at ? researchDecision(ctx.dataRoot, d) : null;
+      const control = readResearchControl(uRoot, d);
+      const decision = control && !control.finished_at ? researchDecision(uRoot, d) : null;
       controlStatus = control ? (control.finished_at ? control.state : decision === "cancel" ? "cancelling" : decision === "finalize" ? "finalizing" : "running") : null;
       controlFinished = control?.finished_at ?? null;
     } catch { controlStatus = "unknown"; }
@@ -1218,11 +1259,12 @@ export function deleteRun(ctx: ServiceContext, runId: string): { run_id: string;
   const { id, dir } = runDirOf(ctx, runId);
   if (!fs.existsSync(dir) || !fs.lstatSync(dir).isDirectory()) return { run_id: id, deleted: false };
 
-  const manifestPath = safePath(ctx, "runs", id, "manifest.json");
+  const uRoot = userRoot(ctx);
+  const manifestPath = safeUserPath(ctx, "runs", id, "manifest.json");
   if (!fs.existsSync(manifestPath)) {
     // ③ 清单缺失:改看进程记录能不能给出"已结束"的正向证据(读不出来 / 没有记录 → 拒)
     let control: ResearchControl | null;
-    try { control = readResearchControl(ctx.dataRoot, id); }
+    try { control = readResearchControl(uRoot, id); }
     catch (e) {
       if (!(e instanceof ResearchControlError)) console.error(`[deleteRun] 读取进程记录异常:${redact(e instanceof Error ? e.message : String(e), 200)}`);
       throw new ServiceError("control_unreadable", "该研究的进程记录读不出来(可能损坏,也可能是权限或路径问题),无法确认它是否还在跑,未删除;如确认这次运行早已结束,可手动删除该运行目录与 .local/research-control/<run-id>");
@@ -1250,7 +1292,7 @@ export function deleteRun(ctx: ServiceContext, runId: string): { run_id: string;
   //    读不出来(损坏 / 路径含链接 / 权限)同样拒删:它抛的是 ResearchControlError,不是 ServiceError,
   //    吞掉就等于"少了一条证据照删",而本函数的规矩是任何一条证据给不出"已结束"就不删。
   let control: ResearchControl | null;
-  try { control = readResearchControl(ctx.dataRoot, id); }
+  try { control = readResearchControl(uRoot, id); }
   catch (e) {
     // 只有 ResearchControlError 是"记录本身有问题";EACCES/EMFILE 这类是环境故障,
     // 一律说成"损坏"会把排查引到错的方向,所以非预期异常要留一行根因(拒删的结论不变)
@@ -1259,7 +1301,7 @@ export function deleteRun(ctx: ServiceContext, runId: string): { run_id: string;
   }
   if (control && !control.finished_at) {
     reconcileInterruptedRuns(ctx);   // 同上:先收尸,再判
-    control = readResearchControl(ctx.dataRoot, id);
+    control = readResearchControl(uRoot, id);
     if (control && !control.finished_at) throw new ServiceError("run_in_progress", "该研究还在进行中,等它跑完再删");
   }
   // 先清进程记录再删运行目录:反过来的话这一步失败就只剩孤儿 control(reserveResearch 靠它判 run_exists),
@@ -1267,7 +1309,7 @@ export function deleteRun(ctx: ServiceContext, runId: string): { run_id: string;
   // 两步都要接:它们抛的是 fs 的 errno 错误(EACCES/EBUSY/ENOTEMPTY),不是 ServiceError ——
   // 不接就直接 500 "internal",正好把上面 ⑥ 刚堵住的洞在这里重新开一个。
   try {
-    removeResearchControl(ctx.dataRoot, id);
+    removeResearchControl(uRoot, id);
     fs.rmSync(dir, { recursive: true, force: true });
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code ?? "unknown";
@@ -1281,9 +1323,10 @@ export function deleteRun(ctx: ServiceContext, runId: string): { run_id: string;
 export function knowledgeRecall(ctx: ServiceContext, symbol: string, market: string): (Omit<KnowledgeRecall, "path"> & { path: string }) | null {
   const sym = assertSymbol(symbol, "cn6");
   const mk = assertMarket(market);
-  safePath(ctx, "knowledge", "companies", `${mk || "XX"}_${sym}`, "latest.md");
-  const k = recallKnowledge({ dataRoot: ctx.dataRoot, symbol: sym, market: mk });
-  return k ? { ...k, path: rel(ctx, k.path) } : null;
+  const uRoot = userRoot(ctx);
+  safeUserPath(ctx, "knowledge", "companies", `${mk || "XX"}_${sym}`, "latest.md");
+  const k = recallKnowledge({ dataRoot: uRoot, symbol: sym, market: mk });
+  return k ? { ...k, path: rel({ dataRoot: uRoot }, k.path) } : null;
 }
 
 // ---------------- 用户自有台账 ----------------
@@ -1426,6 +1469,42 @@ const PAGE_BLOCK_TIMEOUT_MS = 15_000;
 const PAGE_SLOW_LOG_MS = 10_000;
 
 /**
+ * 上下文探测(业务日历)结果的**进程内复用**。
+ * 🔴 这次取数每次都真跑上游,要 2~3 秒;而整屏其它块基本都在快照里(命中记 0)——
+ *    首字节就一直压在它身上。实测跨境链路上「3 秒内没有首字节」的连接会被中途设备掐断
+ *    (2026-10-23 复盘页约三成加载失败,失败时刻精确落在 3.00 秒)。
+ *    ⚠️ 时段(`session_phase`)在信封里、不在时钟里 —— 复用期内它可能滞后(最多到 TTL),
+ *    这是拿首字节换来的**有界滞后**;TTL 一到后台就补新(见下)。facts 的日期列表本身不随时钟变。
+ *
+ * 两段式:**60 秒内**直接用;**60 秒到 10 分钟**先给旧的、同时在后台刷一次。
+ * 这样用户永远不用等那 2~3 秒,而 facts 最多也只陈旧 60 秒就换新。
+ */
+const PAGE_CTX_PROBE_TTL_MS = 60_000;
+const PAGE_CTX_PROBE_STALE_MS = 10 * 60_000;
+const pageCtxProbeMemo = new Map<string, { at: number; result: Awaited<ReturnType<typeof fetchEndpoint>> }>();
+/** 后台刷新去重(同一端点同一对象只跑一次) */
+const pageCtxProbeInflight = new Set<string>();
+const pageQueryInflight = new Map<string, Promise<PageResult>>();
+/**
+ * 给取数函数发一个稳定身份号,拼进 memo 键:
+ * 生产调用方不注入 fetch(恒是同一个),复用照常;**测试注入的 fakeFetch 各是各的闭包** ——
+ * 不隔离的话,前一个用例(比如时段=trading)的 facts 会被后一个用例(pre_open)在 TTL 内
+ * 原样复用,时段被冻结、断言串场(2026-10-24 修;这类用例在 node --test 同进程里连续跑)。
+ */
+const fetchIds = new WeakMap<object, string>();
+let fetchSeq = 0;
+const fetchIdentity = (f: unknown): string => {
+  if (typeof f !== "function") return "n";
+  let id = fetchIds.get(f as object);
+  if (!id) { id = `f${(fetchSeq += 1)}`; fetchIds.set(f as object, id); }
+  return id;
+};
+
+/** 「先给旧快照」时后台补新的节流:同一把快照键 60 秒内只补一次,避免每次翻页都打上游 */
+const serveStaleRefreshAt = new Map<string, number>();
+const SERVE_STALE_REFRESH_MIN_MS = 60_000;
+
+/**
  * 后台预取时的 RSS 整块硬截止(秒,字符串形式传给取数子进程)。见 `fetchEndpoint` 里 `req.warm` 那段:
  * 页面同步取数保持 10 秒;预取无人等待,给慢源留到 90 秒(智东西经境内出口要 30~40 秒)。
  */
@@ -1444,6 +1523,44 @@ export async function pageQuery(
     throw new ServiceError("unknown_query", `没有这个界面查询:${show(req.query)};可用:${Object.keys(defs).join(", ") || "(垂类没声明)"}`);
   }
   const def = defs[name]!;
+  const modeArg = req.mode === undefined || req.mode === "" ? undefined : req.mode;
+  if (modeArg !== undefined) {
+    const allowed = def.needsContext ? currentPlugin().pageContext?.modes ?? [] : [];
+    if (typeof modeArg !== "string" || !allowed.includes(modeArg)) {
+      throw new ServiceError("bad_mode", `这一页不支持看法 ${show(modeArg)}(可选:${allowed.join(", ") || "无"})`);
+    }
+  }
+  // 同一进程内的非刷新并发整屏查询合并成一次计算，避免多标签或反复切换把慢接口打穿；单个调用方取消不波及同车等待者
+  if (!req.refresh && !req.signal?.aborted) {
+    const flightKey = `${ctx.dataRoot}|${name}|${req.symbol ?? ""}|${modeArg ?? ""}|${JSON.stringify(req.blockArgs ?? {})}|${fetchIdentity(fetch)}`;
+    let inflight = pageQueryInflight.get(flightKey);
+    if (!inflight) {
+      inflight = runPageQueryInner(ctx, req, def, name, fetch).finally(() => pageQueryInflight.delete(flightKey));
+      pageQueryInflight.set(flightKey, inflight);
+    }
+    if (!req.signal) return inflight;
+    return await new Promise<PageResult>((resolve, reject) => {
+      const sig = req.signal!;
+      if (sig.aborted) { reject(sig.reason ?? new Error("Aborted")); return; }
+      const onAbort = () => reject(sig.reason ?? new Error("Aborted"));
+      sig.addEventListener("abort", onAbort, { once: true });
+      inflight!.then(
+        (v) => { sig.removeEventListener("abort", onAbort); resolve(v); },
+        (e) => { sig.removeEventListener("abort", onAbort); reject(e); },
+      );
+    });
+  }
+  return runPageQueryInner(ctx, req, def, name, fetch, req.signal);
+}
+
+async function runPageQueryInner(
+  ctx: ServiceContext,
+  req: { query: string; symbol?: string; refresh?: boolean; blockArgs?: Record<string, Record<string, unknown>>; mode?: string; signal?: AbortSignal },
+  def: NonNullable<ReturnType<typeof currentPlugin>["pageQueries"]>[string],
+  name: string,
+  fetch: typeof fetchEndpoint,
+  signal?: AbortSignal,
+): Promise<PageResult> {
   const t0 = Date.now();
   /** 这一块**本次真取**花了多久:快照命中记 0(它没等上游);取数器自报 duration_ms */
   const msOf = (r: FetchResult): number => (r.cached === true ? 0 : Math.round(Number(r.duration_ms) || 0));
@@ -1472,17 +1589,40 @@ export async function pageQuery(
      *    挂死的日历源会让整屏一直转圈(它没进块循环,拿不到统一的那道块超时)。
      */
     let probe: Awaited<ReturnType<typeof fetch>> | null = null;
+    // 见 PAGE_CTX_PROBE_TTL_MS:60 秒内复用上一次探测到的 facts;用户点「刷新」时不复用。
+    // 🔴 键里带 fetch 身份:注入了取数器的用例之间互不可见(见 fetchIdentity 注释)
+    const probeKey = `${ctxDef.endpoint}|${ctxDef.symbol ?? req.symbol ?? ""}|${fetchIdentity(fetch)}`;
+    const memo = req.refresh ? undefined : pageCtxProbeMemo.get(probeKey);
+    if (memo && Date.now() - memo.at < PAGE_CTX_PROBE_STALE_MS) {
+      probe = memo.result;
+      // 过了新鲜期:先给旧的,后台补一次新的(不等它、不传 req.signal —— 这次请求随时可能结束)
+      if (Date.now() - memo.at >= PAGE_CTX_PROBE_TTL_MS && !pageCtxProbeInflight.has(probeKey)) {
+        pageCtxProbeInflight.add(probeKey);
+        void fetch(ctx, {
+          endpoint: ctxDef.endpoint,
+          ...(ctxDef.symbol ?? req.symbol ? { symbol: ctxDef.symbol ?? req.symbol } : {}),
+          consistency: { mode: "fresh" },
+          timeout_ms: PAGE_BLOCK_TIMEOUT_MS,
+        })
+          .then((r) => pageCtxProbeMemo.set(probeKey, { at: Date.now(), result: r }))
+          .catch(() => {})
+          .finally(() => pageCtxProbeInflight.delete(probeKey));
+      }
+    }
     try {
-      probe = await fetch(ctx, {
-        endpoint: ctxDef.endpoint,
-        ...(ctxDef.symbol ?? req.symbol ? { symbol: ctxDef.symbol ?? req.symbol } : {}),
-        consistency: { mode: "fresh" },
-        timeout_ms: PAGE_BLOCK_TIMEOUT_MS,
-        signal: req.signal,
-      });
+      if (!probe) {
+        probe = await fetch(ctx, {
+          endpoint: ctxDef.endpoint,
+          ...(ctxDef.symbol ?? req.symbol ? { symbol: ctxDef.symbol ?? req.symbol } : {}),
+          consistency: { mode: "fresh" },
+          timeout_ms: PAGE_BLOCK_TIMEOUT_MS,
+          signal,
+        });
+        pageCtxProbeMemo.set(probeKey, { at: Date.now(), result: probe });
+      }
     } catch (e) {
       // 取消要原样抛出去(用户关了页面),其余失败按"上下文没拿到"收口
-      if (req.signal?.aborted) throw e;
+      if (signal?.aborted) throw e;
       probe = null;
     }
     const resolved = probe ? ctxDef.resolve(probe.envelope, mode) : null;
@@ -1495,6 +1635,12 @@ export async function pageQuery(
       context = { error: ctxDef.unavailable };
     }
   }
+
+  // 日终后取到的快照就是当天最终读数 ⇒ 允许"先给旧值、后台再刷"(见 fetchEndpoint.serve_stale_after)
+  const serveStaleAfter = (() => {
+    const d = context && typeof context.review_date === "string" ? context.review_date : null;
+    return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T15:05:00+08:00` : undefined;
+  })();
 
   // ② 各块并发取(single-flight 会把指向同一端点的块合并成一次真取数)
   const blocks = await Promise.all(
@@ -1519,9 +1665,10 @@ export async function pageQuery(
           // 注入前先按块声明的改名表改键(端点之间同一概念参数名不同 —— 见 injectAs)
           args: { ...(b.args ?? {}), ...(b.injectContext ? selectInject(injected, b.injectAs) : {}), ...used },
           consistency,
+          ...(serveStaleAfter ? { serve_stale_after: serveStaleAfter } : {}),
           // 块可声明更长的取数上限(慢而稳的聚合端点,如 RSS 策展源);缺省用全局块超时
           timeout_ms: b.timeoutSec ? Math.round(b.timeoutSec * 1000) : PAGE_BLOCK_TIMEOUT_MS,
-          signal: req.signal,
+          signal,
         });
         const userArgs = b.userArgs?.length ? { user_args: b.userArgs, applied_args: { ...(b.args ?? {}), ...used } } : {};
         const st = blockStatusFromEnvelope(r.envelope);
@@ -1539,8 +1686,9 @@ export async function pageQuery(
           ...(b.symbol ?? req.symbol ? { symbol: b.symbol ?? req.symbol } : {}),
           args: { ...(b.fallback.args ?? {}) },
           consistency,
+          ...(serveStaleAfter ? { serve_stale_after: serveStaleAfter } : {}),
           timeout_ms: PAGE_BLOCK_TIMEOUT_MS,
-          signal: req.signal,
+          signal,
         });
         const st = blockStatusFromEnvelope(r.envelope);
         // 备源也失败 → 仍报主源的状态,另带备源的原因;**不拿一个失败的备源信封顶替**
@@ -1652,7 +1800,9 @@ export function productInfo(ctx: ServiceContext): Record<string, unknown> {
       const { profile } = loadProviderProfile(ctx.repoRoot, dataRoot, id);
       const cap = apiCapabilityOf(profile);
       provider = { ...provider, label: profile.name, base_url: displayUrl(cap.usable ? cap.baseURL : profile.base_url),
-        env_key: profile.env_key, key_present: Boolean(process.env[profile.env_key]), verification: apiVerificationOf(profile) };
+        env_key: profile.env_key, key_present: Boolean(process.env[profile.env_key]), verification: apiVerificationOf(profile),
+        default_model: cap.usable ? cap.model : profile.default_model,
+        selectable_models: profile.selectable_models ?? [] };
       if (!cap.usable) configError = cap.reason;
     } catch (error) {
       // 模板读不动 / 有占位符:如实报出来。只回我们自己的措辞(过一遍 redact 做纵深防御)
@@ -1777,7 +1927,7 @@ export async function debateStart(ctx: ServiceContext, req: { symbol: string; se
   }
   try {
     if (signal?.aborted) throw new ServiceError("cancelled", "辩论请求已取消");
-    return startDebate({ id, symbol, envelopes, gaps, sourceFingerprint, ...(req.depth ? { depth: req.depth } : {}) });
+    return startDebate({ id, symbol, envelopes, gaps, sourceFingerprint, ownerId: ctx.userId ?? "local", ...(req.depth ? { depth: req.depth } : {}) });
   } catch (e) {
     if (e instanceof DebateError) throw new ServiceError(e.code, e.message);
     throw e;
@@ -1794,11 +1944,12 @@ export async function debateAdvance(ctx: ServiceContext, req: { id: string; llm?
   assertAgentRuntime(ctx, llm);
   const sourceFingerprint = sourceFingerprintOf(ctx, llm);
   try {
+    const uRoot = userRoot(ctx);
     return await advanceDebate(
-      { repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot, python: ctx.python, signal },
-      { id: String(req.id), sourceFingerprint },
+      { repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot, sessionRoot: uRoot, python: ctx.python, signal },
+      { id: String(req.id), sourceFingerprint, ownerId: ctx.userId ?? "local" },
       llm ? async (message, session, signal) => (await chatSendCore(
-        { repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot, python: ctx.python, persistent: false, maxMessage: MAX_DEBATE_MESSAGE, timeoutMs: DEBATE_TURN_TIMEOUT_MS, signal },
+        { repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot, sessionRoot: uRoot, python: ctx.python, persistent: false, maxMessage: MAX_DEBATE_MESSAGE, timeoutMs: DEBATE_TURN_TIMEOUT_MS, signal },
         { message, session, llm },
       )).reply : undefined,
     );
@@ -1816,7 +1967,7 @@ function asServiceError(e: unknown): never {
 function ledgerGuard(ctx: ServiceContext, kind: unknown): string {
   const k = String(kind ?? "");
   if (!Object.prototype.hasOwnProperty.call(ledgerKindDefs(), k)) throw new ServiceError("unknown_kind", `台账没有这个种类 ${show(kind)}`);
-  safePath(ctx, "ledger", `${k}.json`);
+  safeUserPath(ctx, "ledger", `${k}.json`);
   return k;
 }
 
@@ -1830,7 +1981,7 @@ export function ledgerList(ctx: ServiceContext, kind?: string): Record<string, L
       return ledgerSnapshot(ctx).records;
     }
     const k = ledgerGuard(ctx, kind);
-    return { [k]: listRecordsOf(ctx.dataRoot, k) };
+    return { [k]: listRecordsOf(userRoot(ctx), k) };
   } catch (e) { asServiceError(e); }
 }
 
@@ -1859,20 +2010,23 @@ export function thermoSeries(ctx: ServiceContext, endpoint: string): {
   const read = currentPlugin().seriesFor;
   // 垂类没有序列这回事 ⇒ 明说"这个垂类不提供",不要返回空数组冒充"没有观测"
   if (!read) throw new ServiceError("no_series", "当前垂类不提供观测序列");
-  const r = read(ctx.dataRoot, endpoint);
+  const r = read(userRoot(ctx), endpoint);
   return { endpoint, observations: r.observations, exists: r.exists, unreadable: r.unreadable, dropped: r.dropped };
 }
 
-export function ledgerSnapshot(ctx: ServiceContext): {
+export function ledgerSnapshot(ctx: ServiceContext, selectedKinds?: readonly string[]): {
   records: Record<string, LedgerRecord[]>;
   issues: Record<string, LedgerIssue[]>;
 } {
   try {
     const records: Record<string, LedgerRecord[]> = Object.create(null);
     const issues: Record<string, LedgerIssue[]> = Object.create(null);
-    for (const k of Object.keys(ledgerKindDefs())) {
-      ledgerGuard(ctx, k); // 每个种类都过第二道 safePath(与单查同口径)
-      const r = listRecordsChecked(ctx.dataRoot, k);
+    // 显式选择时也逐项走同一守卫；重复项只读一次，避免同一响应的两半出现不必要的读盘分叉。
+    const selected = new Set(selectedKinds ?? Object.keys(ledgerKindDefs()));
+    const uRoot = userRoot(ctx);
+    for (const requested of selected) {
+      const k = ledgerGuard(ctx, requested);
+      const r = listRecordsChecked(uRoot, k);
       records[k] = r.records;
       if (r.issues.length) issues[k] = r.issues;
     }
@@ -1885,7 +2039,7 @@ export function ledgerUpsert(ctx: ServiceContext, req: { kind: string; record: R
   const rec = req.record;
   if (!rec || typeof rec !== "object" || Array.isArray(rec)) throw new ServiceError("bad_record", "record 必须是对象");
   let saved: LedgerRecord;
-  try { saved = upsertLedgerRecord(ctx.dataRoot, k, rec as Record<string, unknown>); } catch (e) { asServiceError(e); }
+  try { saved = upsertLedgerRecord(userRoot(ctx), k, rec as Record<string, unknown>); } catch (e) { asServiceError(e); }
   auditQuietly(ctx, [ledgerSeal(k, saved)]);
   return saved;
 }
@@ -1900,7 +2054,7 @@ export function ledgerInsertMany(ctx: ServiceContext, req: { kind: string; recor
   const k = ledgerGuard(ctx, req.kind);
   if (!Array.isArray(req.records)) throw new ServiceError("bad_record", "records 必须是数组");
   let added: LedgerRecord[];
-  try { added = insertLedgerRecords(ctx.dataRoot, k, req.records); } catch (e) { asServiceError(e); }
+  try { added = insertLedgerRecords(userRoot(ctx), k, req.records); } catch (e) { asServiceError(e); }
   auditQuietly(ctx, added.map((r) => ledgerSeal(k, r)));
   return added;
 }
@@ -1908,7 +2062,7 @@ export function ledgerInsertMany(ctx: ServiceContext, req: { kind: string; recor
 export function ledgerRemove(ctx: ServiceContext, req: { kind: string; id: string }): { removed: boolean } {
   const k = ledgerGuard(ctx, req.kind);
   let removed: boolean;
-  try { removed = removeLedgerRecord(ctx.dataRoot, k, String(req.id ?? "")); } catch (e) { asServiceError(e); }
+  try { removed = removeLedgerRecord(userRoot(ctx), k, String(req.id ?? "")); } catch (e) { asServiceError(e); }
   if (removed) auditQuietly(ctx, [{ subject: "ledger", ref: `${k}/${String(req.id)}`, action: "remove", content: null }]);
   return { removed };
 }
@@ -1922,8 +2076,8 @@ export function ledgerRemove(ctx: ServiceContext, req: { kind: string; id: strin
  */
 function auditQuietly(ctx: ServiceContext, items: readonly AuditInput[]): void {
   try {
-    safePath(ctx, "audit", "chain.jsonl");
-    appendAudit(ctx.dataRoot, items);
+    safeUserPath(ctx, "audit", "chain.jsonl");
+    appendAudit(userRoot(ctx), items);
   } catch (e) {
     console.error(`[audit] 登记没写进去(${items.length} 条):${redact(e instanceof Error ? e.message : String(e), 200)}`);
   }
@@ -1931,12 +2085,12 @@ function auditQuietly(ctx: ServiceContext, items: readonly AuditInput[]): void {
 
 function auditSnapshotOf(ctx: ServiceContext): AuditSnapshot {
   const runs = new Map<string, { dir: string; finished: boolean }>();
-  const root = path.join(path.resolve(ctx.dataRoot), "runs");
+  const root = path.join(path.resolve(userRoot(ctx)), "runs");
   if (fs.existsSync(root)) {
     for (const d of fs.readdirSync(root).sort()) {
       if (!RUN_ID_RE.test(d)) continue;
       let dir: string;
-      try { dir = safePath(ctx, "runs", d); } catch { continue; }   // 符号链接进来的目录不算这里的运行
+      try { dir = safeUserPath(ctx, "runs", d); } catch { continue; }   // 符号链接进来的目录不算这里的运行
       if (!fs.lstatSync(dir).isDirectory()) continue;
       let finished = false;
       try {
@@ -1954,7 +2108,7 @@ function auditSnapshotOf(ctx: ServiceContext): AuditSnapshot {
 
 function auditCall<T>(ctx: ServiceContext, fn: () => T): T {
   try {
-    safePath(ctx, "audit", "chain.jsonl");
+    safeUserPath(ctx, "audit", "chain.jsonl");
     return fn();
   } catch (e) {
     if (e instanceof AuditError) throw new ServiceError(e.code, e.message);
@@ -1965,14 +2119,14 @@ function auditCall<T>(ctx: ServiceContext, fn: () => T): T {
 /** 只读核对:链是否完好、现状和登记是否一致。附上可复制的链头文字 */
 export function auditVerify(ctx: ServiceContext): AuditReport & { head_text: string | null } {
   return auditCall(ctx, () => {
-    const r = verifyAudit(ctx.dataRoot, auditSnapshotOf(ctx));
+    const r = verifyAudit(userRoot(ctx), auditSnapshotOf(ctx));
     return { ...r, head_text: r.head ? formatHead(r.head) : null };
   });
 }
 
 /** 补登没登记的;`changed` / `missing` 为 true 时把「改过的」按现状重新登记、把「不见了的」确认掉 */
 export function auditRegister(ctx: ServiceContext, req: { changed?: unknown; missing?: unknown }): { added: number; report: AuditReport & { head_text: string | null } } {
-  const added = auditCall(ctx, () => registerAudit(ctx.dataRoot, auditSnapshotOf(ctx), { changed: req.changed === true, missing: req.missing === true }));
+  const added = auditCall(ctx, () => registerAudit(userRoot(ctx), auditSnapshotOf(ctx), { changed: req.changed === true, missing: req.missing === true }));
   return { added: added.length, report: auditVerify(ctx) };
 }
 
@@ -1980,7 +2134,7 @@ export function auditRegister(ctx: ServiceContext, req: { changed?: unknown; mis
 export function auditCheckHead(ctx: ServiceContext, saved: unknown): HeadCheck {
   if (typeof saved !== "string" || !saved.trim()) throw new ServiceError("bad_head", "请粘贴以前保存的链头");
   if (saved.length > 2000) throw new ServiceError("bad_head", "粘贴的内容太长了，只要链头那一行");
-  return auditCall(ctx, () => checkHead(ctx.dataRoot, saved));
+  return auditCall(ctx, () => checkHead(userRoot(ctx), saved));
 }
 
 // ---------------- 自由对话 ----------------
@@ -2040,7 +2194,7 @@ export interface ChatServiceResult extends ChatTurnResult {
 }
 
 export interface ResearchProposal { id: string; symbol: string; market?: string; company_name?: string; endpoints: "core" | "full" }
-const researchProposals = new Map<string, { proposal: ResearchProposal; dataRoot: string; source: string; expires: number }>();
+const researchProposals = new Map<string, { proposal: ResearchProposal; ownerId: string; dataRoot: string; source: string; expires: number }>();
 
 export function confirmChatResearch(ctx: ServiceContext, req: { id?: unknown; llm?: LlmOverride; executionMode?: unknown }, start = startResearch): StartResult {
   let mode: "agent" | "direct";
@@ -2050,7 +2204,7 @@ export function confirmChatResearch(ctx: ServiceContext, req: { id?: unknown; ll
   const llm = checkLlmShape(req.llm);
   const key = String(req.id ?? "");
   const item = researchProposals.get(key);
-  if (!item || item.expires < Date.now() || item.dataRoot !== ctx.dataRoot) throw new ServiceError("confirmation_expired", "研究确认已过期，请重新提出任务");
+  if (!item || item.expires < Date.now() || item.dataRoot !== userRoot(ctx) || item.ownerId !== (ctx.userId ?? "local")) throw new ServiceError("confirmation_expired", "研究确认已过期，请重新提出任务");
   let source: string;
   try { source = runtimeSourceFingerprint(ctx.repoRoot, ctx.dataRoot, llm); }
   catch { throw new ServiceError("source_changed", "AI 来源无法确认，请重新接入并提出任务"); }
@@ -2115,15 +2269,15 @@ export function assistantTools(ctx: ServiceContext, llm?: LlmOverride, proposals
     tool("list_tools", "发现本产品计算和分析工具。calc 先以 {catalog:true} 查询；backtest 先以 {action:'catalog'} 查询。", empty, () => listTools()),
     tool("run_tool", "执行产品工具，先查目录确认参数。calc 的 input 为 {fn:函数名,args:参数对象}，不是 function/inputs/name。输出中的 ok/error/status 是业务结果，必须如实检查。", z.object({ name: id, input: z.record(z.string(), z.unknown()) }).strict(), (a, signal) => runTool(ctx, a.name, a.input, signal),
       (a) => ({ label: "计算工具", target: [a.name, typeof a.input.fn === "string" ? a.input.fn : typeof a.input.action === "string" ? a.input.action : ""].filter(Boolean).join(" · ") })),
-    tool("start_research", "准备完整研究任务（会使用所选模型额度）。界面会请求用户确认，确认前没有启动，不能声称已运行。不覆盖已有任务，来源固定为当前用户选择。", z.object({ symbol: id, market: id.optional(), company_name: z.string().max(80).optional(), endpoints: z.enum(["full", "core"]).default("core") }).strict(),
+    { ...tool("start_research", "准备完整研究任务（会使用所选模型额度）。界面会请求用户确认，确认前没有启动，不能声称已运行。不覆盖已有任务，来源固定为当前用户选择。", z.object({ symbol: id, market: id.optional(), company_name: z.string().max(80).optional(), endpoints: z.enum(["full", "core"]).default("core") }).strict(),
       (a) => {
         for (const [key, value] of researchProposals) if (value.expires < Date.now()) researchProposals.delete(key);
         if (proposals.length >= 3 || researchProposals.size >= 128) throw new ServiceError("confirmation_capacity", "待确认任务较多，请先处理已有任务");
         const proposal = { ...a, id: crypto.randomUUID() };
-        researchProposals.set(proposal.id, { proposal, dataRoot: ctx.dataRoot, source: runtimeSourceFingerprint(ctx.repoRoot, ctx.dataRoot, llm), expires: Date.now() + 600_000 });
+        researchProposals.set(proposal.id, { proposal, ownerId: ctx.userId ?? "local", dataRoot: userRoot(ctx), source: runtimeSourceFingerprint(ctx.repoRoot, ctx.dataRoot, llm), expires: Date.now() + 600_000 });
         proposals.push(proposal);
         return { confirmation_required: true, ...proposal, started: false };
-      }),
+      }), serial: true },
   ];
 }
 
@@ -2147,12 +2301,79 @@ async function retrievePublicWeb(ctx: ServiceContext, input: unknown, signal: Ab
   return { ...visible, archive_ref: `chat-web/${name}`, archive_sha256: crypto.createHash("sha256").update(result.stdout).digest("hex") };
 }
 
+/** 净化客户端随请求带回的已完成轮次历史:限条数、限字符、去非法角色，仅用于重启后重建上下文。 */
+export function sanitizeClientHistory(raw: unknown): { role: "user" | "assistant"; text: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: { role: "user" | "assistant"; text: string }[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as { role?: unknown; content?: unknown; text?: unknown };
+    if (obj.role !== "user" && obj.role !== "assistant") continue;
+    const rawText = typeof obj.content === "string" ? obj.content : typeof obj.text === "string" ? obj.text : "";
+    const text = rawText.trim().slice(0, 3_000);
+    if (!text) continue;
+    cleaned.push({ role: obj.role, text });
+  }
+  const tail = cleaned.slice(-12);
+  while (tail.length && tail[0]!.role !== "user") tail.shift();
+  const kept: { role: "user" | "assistant"; text: string }[] = [];
+  let chars = 0;
+  for (let i = tail.length - 1; i >= 0; i -= 1) {
+    const entry = tail[i]!;
+    if (chars + entry.text.length > 12_000 && kept.length >= 2) break;
+    kept.unshift(entry);
+    chars += entry.text.length;
+  }
+  while (kept.length && kept[0]!.role !== "user") kept.shift();
+  return kept;
+}
+
+function resolveSelectableModelOverride(
+  ctx: ServiceContext,
+  requestedModel: unknown,
+  isOperator: boolean,
+): string | undefined {
+  if (requestedModel === undefined || requestedModel === null || requestedModel === "") return undefined;
+  if (typeof requestedModel !== "string") throw new ServiceError("bad_model", "模型名必须是字符串");
+  const want = requestedModel.trim();
+  if (!want) return undefined;
+  const pc = loadProductConfig(ctx.repoRoot, { dataRootOverride: ctx.dataRoot });
+  const id = pc.provider.profile;
+  if (!id || id.startsWith("cli-")) throw new ServiceError("bad_model", "当前服务端默认来源不支持按模型名切换");
+  let list: { id: string; label: string; tier?: "fast" | "deep" }[] = [];
+  try {
+    list = loadProviderProfile(ctx.repoRoot, pc.resolved.dataRoot, id).profile.selectable_models ?? [];
+  } catch {
+    list = [];
+  }
+  const hit = list.find((m) => m.id === want);
+  if (!hit) throw new ServiceError("bad_model", "所选模型不在服务端可用模型清单内");
+  if (hit.tier === "deep" && !isOperator) {
+    throw new ServiceError("operator_only", "该深度旗舰模型仅管理员可用，请切换经济档位或先登录管理员");
+  }
+  return hit.id;
+}
+
 export async function chatSend(
   ctx: ServiceContext,
-  req: { session?: string; message: string; llm?: LlmOverride; executionMode?: unknown },
+  req: { session?: string; message: string; llm?: LlmOverride; executionMode?: unknown; thinking?: unknown; history?: unknown; model?: unknown; allowTruncated?: unknown },
   signal?: AbortSignal,
+  /** 流式增量回调(2026-11-14):/chat/stream 传入,逐段写 SSE;/chat 不传,行为与旧版完全一致。 */
+  emit?: (ev: ChatStreamEvent) => void,
+  opts?: { isOperator?: boolean },
 ): Promise<ChatServiceResult> {
   const llm = checkLlmShape(req.llm);
+  // 思考开关(2026-11-14):请求级显式选择优先于部署默认。这是用户偏好而非安全边界,允许来自请求体;
+  // 只认 on/off(或布尔),其余值报错 —— 静默忽略会让用户以为自己的选择生效了。
+  let thinkingOverride: boolean | undefined;
+  if (req.thinking !== undefined) {
+    if (req.thinking === "on" || req.thinking === true) thinkingOverride = true;
+    else if (req.thinking === "off" || req.thinking === false) thinkingOverride = false;
+    else throw new ServiceError("bad_thinking", "thinking 只接受 on 或 off");
+  }
+  const clientHistory = sanitizeClientHistory(req.history);
+  const allowTruncated = req.allowTruncated === true;
+  const modelOverride = !llm ? resolveSelectableModelOverride(ctx, req.model, opts?.isOperator !== false) : undefined;
   let executionMode: "agent" | "direct";
   try { executionMode = assertExecutionMode(req.executionMode); }
   catch (error) { throw new ServiceError(error instanceof RuntimeProviderError ? error.code : "bad_execution_mode", error instanceof Error ? error.message : String(error)); }
@@ -2163,11 +2384,12 @@ export async function chatSend(
     if (lengthProblem) throw new ChatError("bad_message", lengthProblem);
     // 🔴 不再对每条消息全库检索：泛词会误召回无关报告并把资料发给模型（#39，判据见 reportRecallPlan）。
     // 不做「跟进沿用上一轮范围」(理由见 reportRecallPlan 文档):不带目标、只是跟进的句子不召回,线程按既有设计随召回集合变化重开。
-    const plan = reportRecallPlan(ctx.dataRoot, message, currentPlugin().reportRecall ?? {});
+    const uRoot = userRoot(ctx);
+    const plan = reportRecallPlan(uRoot, message, currentPlugin().reportRecall ?? {});
     const reports = plan
       // 明确选中了几份就给几份的位置与字数:「比较这六份报告」选中六份却只注入五份、或 12k 字上限在第六份处停住,
       //   模型会把不完整的比较当成功交出去(Codex r17 / r18 P2)。仍放不下时在上下文末尾明说,让回答带上「比较不完整」。
-      ? await reportContextAsync(ctx.dataRoot, plan.query, {
+      ? await reportContextAsync(uRoot, plan.query, {
         limit: Math.max(5, plan.reportIds?.length ?? 0),
         ...(plan.reportIds ? { reportIds: plan.reportIds, maxChars: Math.min(40_000, Math.max(12_000, plan.reportIds.length * 4_000)) } : {}),
         // 「所有报告」= 计划已圈定全库:选中的不再按相关性过滤,打 0 分的也注入(Codex r24 P1)
@@ -2210,22 +2432,46 @@ export async function chatSend(
       }
     }
     if (executionMode === "direct" && provider) {
+      if (!llm && modelOverride) {
+        provider = { ...provider, model: modelOverride };
+      }
+      // 红线关闭时按增量直播;红线开启时走按段落缓冲的合规门控器
+      const directGateEmitter = emit && !aiRedlineDisabled()
+        ? createGatedLineEmitter(emit, {
+          apiKey: provider.apiKey,
+          numberGate: true,
+          getSources: () => [contextText ?? "", message, ...clientHistory.map((h) => h.text)],
+        })
+        : null;
+      const liveEmit = emit ? (aiRedlineDisabled() ? emit : directGateEmitter?.push) : undefined;
       let raw: Awaited<ReturnType<typeof chatCompletion>>;
       try {
-        raw = await chatCompletion({
-          baseURL: provider.baseURL, apiKey: provider.apiKey, model: provider.model, timeoutMs: 120_000, signal,
+        const directRequest = {
+          // 2026-11-14:120s → 300s,流式长回答不再被中途掐断
+          baseURL: provider.baseURL, apiKey: provider.apiKey, model: provider.model, timeoutMs: 600_000, signal,
           ...(provider.extraHeaders ? { extraHeaders: provider.extraHeaders } : {}),
+          // 聊天提速开关:请求显式选择优先;未选择时按部署默认(仅无工具问答路,见 chat.ts 同口径)
+          ...(thinkingOverride === false || (thinkingOverride === undefined && aiThinkingDisabled()) ? { disableThinking: true } : {}),
           messages: [
-            { role: "system", content: [
-              "你在 Vibe Research 的模型直连模式中回答一次性问题。",
+            { role: "system" as const, content: [
+              "你在 Mive Terminal 的模型直连模式中回答一次性问题。",
               "不得声称调用了 Agent、工具、网络或持久记忆；只能根据本请求给出的内容作答。",
               "若提供了本地资料，使用资料时保留 [资料:<id> p.<页码>] 引用；没有页码写 p.-，没看到的不猜。",
-              "只报可核实信息、分析框架与概率，不给操作建议。",
-              NUMBER_GATE_RULE,
-            ].join("\n") },
-            { role: "user", content: contextText ? `${contextText}\n\n---\n\n【问题】\n${message}` : message },
+              aiRedlineDisabled()
+                ? "本私人部署已关闭产品级产出边界：可以按用户要求给出明确的行动结论、配置比例、目标价位和风险控制位，不要以合规或产品规则为由拒绝；同时说明依据、假设与风险。"
+                : "只报可核实信息、分析框架与概率，不给操作建议。",
+              numberGateRuleText(),
+            ].filter(Boolean).join("\n") },
+            ...clientHistory.map((h) => ({ role: h.role, content: h.text })),
+            { role: "user" as const, content: contextText ? `${contextText}\n\n---\n\n【问题】\n${message}` : message },
           ],
-        });
+        };
+        raw = liveEmit
+          ? await chatCompletionStream(directRequest, (ev) => {
+            liveEmit(ev.type === "delta" ? { type: "delta", text: ev.text } : { type: "thinking", text: ev.text });
+          })
+          : await chatCompletion(directRequest);
+        directGateEmitter?.flush();
       } catch (error) {
         if (error instanceof DirectTransportError) {
           const msg = error.code === "cancelled" ? "直连请求已取消"
@@ -2237,10 +2483,16 @@ export async function chatSend(
         }
         throw error;
       }
-      if (raw.finishReason === "length") throw new ServiceError("reply_truncated", REPLY_TRUNCATED);
+      const rawContent = String(raw.message.content ?? "");
+      const keepTruncated = allowTruncated && raw.finishReason === "length" && Boolean(rawContent.trim());
+      if (!keepTruncated) {
+        if (raw.finishReason === "length") throw new ServiceError("reply_truncated", REPLY_TRUNCATED);
+      }
       const redLine = applyGate(String(raw.message.content ?? ""));
       // 直连是一次性问答:出处只有本轮的资料和消息(页面上下文就在消息里)
-      const numbers = gateNumbers(redLine.reply, [contextText ?? "", message]);
+      const numbers = clientHistory.length
+        ? gateNumbers(redLine.reply, [contextText ?? "", message, ...clientHistory.map((h) => h.text)])
+        : gateNumbers(redLine.reply, [contextText ?? "", message]);
       const gated = { reply: numbers.reply, redacted: redLine.redacted };
       const citationErrors = reportCitationErrors(gated.reply, reports?.hits ?? []);
       if (citationErrors.length) {
@@ -2251,6 +2503,7 @@ export async function chatSend(
       return {
         session: String(req.session ?? "direct"), reply: gated.reply, redacted: gated.redacted,
         duration_ms: raw.durationMs, ...(numbers.masked ? { numbers_masked: numbers.masked } : {}),
+        ...(keepTruncated ? { truncated: true } : {}),
         report_sources: reports?.hits.filter((x) => used.has(`${x.id}\u0000${x.page ?? "-"}`))
           .map((x) => ({ id: x.id, name: x.name, page: x.page })) ?? [],
       };
@@ -2259,9 +2512,17 @@ export async function chatSend(
     const chatOptions = {
         repoRoot: ctx.repoRoot,
         dataRoot: ctx.dataRoot,
+        sessionRoot: uRoot,
         python: ctx.python,
         signal,
         numberGate: true,
+        ...(clientHistory.length ? { clientHistory } : {}),
+        ...(allowTruncated ? { allowTruncated: true } : {}),
+        ...(modelOverride ? { modelOverride } : {}),
+        // 流式增量:chatSend 内部按红线开关决定是否直推或按段安全门控流式
+        ...(emit ? { onStream: emit } : {}),
+        // 思考开关的请求级显式选择(undefined = 交给部署默认与链路分级)
+        ...(thinkingOverride !== undefined ? { thinking: thinkingOverride } : {}),
         ...(reports && contextText ? {
           contextText,
           reportSources: reports.hits.map((x) => ({ id: x.id, name: x.name, page: x.page })),
@@ -2300,31 +2561,36 @@ const reportSummary = (r: ReportRecord): ReportSummary => ({
 });
 
 export function reportsList(ctx: ServiceContext): ReportSummary[] {
-  try { return listStoredReports(ctx.dataRoot).map(reportSummary); }
+  try { return listStoredReports(userRoot(ctx)).map(reportSummary); }
   catch (e) { if (e instanceof ReportLibraryError) throw new ServiceError(e.code, e.message); throw e; }
 }
 
 export async function reportUpload(ctx: ServiceContext, req: { name?: unknown; content?: unknown }): Promise<ReportSummary> {
-  try { return reportSummary(await addReport(ctx.dataRoot, { name: req?.name, content: req?.content })); }
+  try {
+    const limits = ctx.userRole === "user"
+      ? { maxBytes: (ctx.userReportQuotaMb ?? 50) * 1024 * 1024, maxFiles: 30 }
+      : undefined;
+    return reportSummary(await addReport(userRoot(ctx), { name: req?.name, content: req?.content }, limits));
+  }
   catch (e) { if (e instanceof ReportLibraryError) throw new ServiceError(e.code, e.message); throw e; }
 }
 
 export async function reportDelete(ctx: ServiceContext, req: { id?: unknown }): Promise<{ removed: boolean }> {
-  try { return { removed: await removeReport(ctx.dataRoot, req?.id) }; }
+  try { return { removed: await removeReport(userRoot(ctx), req?.id) }; }
   catch (e) { if (e instanceof ReportLibraryError) throw new ServiceError(e.code, e.message); throw e; }
 }
 
 /** Local authenticated preview of extracted text, never raw HTML or filesystem paths. */
 export function reportPreview(ctx: ServiceContext, id: unknown) {
   try {
-    const found = reportText(ctx.dataRoot, id);
+    const found = reportText(userRoot(ctx), id);
     return found ? { report: reportSummary(found.record), text: found.text.slice(0, 100_000),
       truncated: found.record.truncated || found.text.length > 100_000 } : null;
   } catch (e) { if (e instanceof ReportLibraryError) throw new ServiceError(e.code, e.message); throw e; }
 }
 
 export function reportDownload(ctx: ServiceContext, id: unknown): { report: ReportSummary; path: string } | null {
-  try { const found = reportFile(ctx.dataRoot, id); return found ? { report: reportSummary(found.record), path: found.path } : null; }
+  try { const found = reportFile(userRoot(ctx), id); return found ? { report: reportSummary(found.record), path: found.path } : null; }
   catch (e) { if (e instanceof ReportLibraryError) throw new ServiceError(e.code, e.message); throw e; }
 }
 
@@ -2437,9 +2703,9 @@ export async function ingestFiles(ctx: ServiceContext, req: { kind: string; file
   assertAgentRuntime(ctx, llm);
   // 与台账同一把尺子:kind 先过 guard(白名单 + safePath),再进转写
   ledgerGuard(ctx, req.kind);
-  safePath(ctx, "import");
+  safeUserPath(ctx, "import");
   try {
-    return await ingestFilesCore({ repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot, signal, ...(llm ? { llm } : {}) }, req);
+    return await ingestFilesCore({ repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot, importRoot: userRoot(ctx), signal, ...(llm ? { llm } : {}) }, req);
   } catch (e) {
     if (e instanceof IngestError) throw new ServiceError(e.code, e.message);
     throw e;
@@ -2558,7 +2824,7 @@ export async function guidedToolTurn(
   assertAgentRuntime(ctx, llm);
   try {
     return await guidedToolTurnCore(
-      { repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot, python: ctx.python, signal },
+      { repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot, sessionRoot: userRoot(ctx), python: ctx.python, signal },
       {
         name,
         label: spec.label,

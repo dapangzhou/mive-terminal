@@ -1,12 +1,11 @@
 {
   "name": "vibe-research-desktop",
-  "version": "2.2.1",
+  "version": "2.2.7",
   "private": true,
-  "author": "dapangzhou",
+  "author": "Mive Terminal",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/dapangzhou/Vibe-Research.git" },
   "homepage": "https://mive.top",
-  "description": "投研看板前端(投资垂类):与开源 Vibe-Research 同栈,便于搬运既有模块",
+  "description": "Mive Terminal 投研工作台前端（A股、美股、港股行情与研报界面）",
   "type": "module",
   "engines": {
     "node": ">=22.18"

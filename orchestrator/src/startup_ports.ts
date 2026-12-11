@@ -160,7 +160,7 @@ async function pickPort(o: PickOptions): Promise<{ port: number; note: string | 
 export async function productAlreadyRunning(port: number): Promise<string | null> {
   const url = `http://127.0.0.1:${port}`;
   return await productUiReady(url, 1_500)
-    ? `${url} 上已经有一个 Vibe Research 在运行：直接在浏览器打开这个地址就行。要重新启动，先关掉旧的窗口（或在它的终端按 Ctrl+C）。`
+    ? `${url} 上已经有一个 Mive Terminal 在运行：直接在浏览器打开这个地址就行。要重新启动，先关掉旧的窗口（或在它的终端按 Ctrl+C）。`
     : null;
 }
 

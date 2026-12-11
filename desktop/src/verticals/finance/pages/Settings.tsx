@@ -1,22 +1,24 @@
 import { Check, Cpu, Database, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, Sparkles, Terminal, Trash2, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { AdminOnlyNotice } from "@/components/ui/AdminOnlyNotice";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
 import { backend, friendlyAgentError, type LocalAgentStatus, type ProductInfo } from "@/lib/backend";
 import { API_MODELS, PROVIDER_BASE, SUBSCRIPTION_MODELS, apiPresetForSaved, isCliProvider, modelNameForPreset, providerOfModel, type ProviderId } from "@/lib/ai-models";
 import { clearLlm, loadUserLlm, saveLlm } from "@/lib/llm";
-import { LLM_KEY } from "@/lib/llmStore";
+import { activeLlmKey } from "@/lib/llmStore";
 import { testAndSaveAi } from "@/lib/aiConnection";
 import { useAiRuntime } from "@/hooks/useAiRuntime";
+import { useAuth, type AuthState } from "@/lib/auth";
 import { UpdateSettingsCard } from "@/components/UpdateSettingsCard";
 import { SecContactCard } from "@/components/SecContactCard";
 
 /**
  * 「接入 AI」—— Agent 运行时是产品的一部分；用户只在这里选择模型、填自己的 key。
  *
- * 🔴 口径与开源版 Vibe-Research 对齐（那一份经过真实用户验证）：
+ * 🔴 运行口径与隐私约束：
  *    配置**只存本地 localStorage**，随请求发给**本机**后端，后端拼进临时 env 交给引擎。
  *    **配置文件 / 日志 / 账本一个字节都碰不到。**
  *
@@ -127,7 +129,25 @@ function ActionRow(
   );
 }
 
+export function SettingsGate({ auth }: { auth: AuthState }) {
+  if (!auth.ready) {
+    return <p role="status" className="p-4 text-sm text-muted-foreground">正在确认身份…</p>;
+  }
+  if (auth.role === "visitor") {
+    return <AdminOnlyNotice title="接入 AI" subtitle="访客每日可试用站点免费对话；登录或注册账号后可查看每日配额或配置个人 API Key 解除限制。" />;
+  }
+  if (auth.role === "user") {
+    return <UserSettingsBody auth={auth} />;
+  }
+  return <SettingsBody />;
+}
+
 export function Settings() {
+  const auth = useAuth();
+  return <SettingsGate auth={auth} />;
+}
+
+function SettingsBody() {
   const runtime = useAiRuntime();
   const [info, setInfo] = useState<ProductInfo | null>(null);
   const [agents, setAgents] = useState<LocalAgentStatus[]>([]);
@@ -223,7 +243,7 @@ export function Settings() {
     if (!cfg) return;
     setTesting(true); setMsg(""); setMsgErr("");
     try {
-      await testAndSaveAi(cfg, { read: () => localStorage.getItem(LLM_KEY), probe: backend.llmProbe, save: saveLlm });
+      await testAndSaveAi(cfg, { read: () => localStorage.getItem(activeLlmKey()), probe: backend.llmProbe, save: saveLlm });
       setConfigured(true); say("连接成功。AI 会按问题需要联网搜索、取数和计算。");
     } catch (e) {
       oops(friendlyAgentError(e));
@@ -237,7 +257,7 @@ export function Settings() {
     const cfg = { provider: m.provider, baseURL: "", apiKey: "", model: m.id };
     setTesting(true); setMsg(""); setMsgErr("");
     try {
-      await testAndSaveAi(cfg, { read: () => localStorage.getItem(LLM_KEY), probe: backend.llmProbe, save: saveLlm });
+      await testAndSaveAi(cfg, { read: () => localStorage.getItem(activeLlmKey()), probe: backend.llmProbe, save: saveLlm });
       setConfigured(true); say(`「${m.name}」连接成功。AI 会按问题需要联网搜索、取数和计算。`);
     } catch (e) { oops(friendlyAgentError(e)); }
     finally { setTesting(false); }
@@ -257,6 +277,10 @@ export function Settings() {
     } catch (e) { oops(e instanceof Error ? e.message : String(e)); }
   };
 
+  const serverDefaultReady = Boolean(info?.provider?.profile) &&
+    (info?.provider?.kind !== "api" || info?.provider?.key_present === true);
+  const effectiveConfigured = configured || serverDefaultReady;
+
   useAiPage({
     key: "settings",
     title: "接入 AI",
@@ -265,10 +289,12 @@ export function Settings() {
     context:
       (configured
         ? `用户自己配的模型：${mode === "subscription" ? cliId : modelName}（provider ${mode === "subscription" ? providerOfModel(cliId) : providerOfModel(apiId)}）。`
-        : "用户还没连接 AI。") +
+        : serverDefaultReady
+          ? "页面使用服务端默认 AI 来源。"
+          : "用户还没连接 AI。") +
       (info
         ? (info.provider.profile
-          ? `后台默认 AI 来源：${info.provider.label ?? info.provider.profile}（${info.provider.kind === "local_agent" ? "本机订阅 Agent" : "模型 API"}）` +
+          ? `后台默认 AI 来源：${info.provider.label ?? info.provider.profile}（${info.provider.kind === "local_agent" ? "服务端订阅 Agent" : "模型 API"}）` +
             (info.provider.kind === "api" ? `｜密钥变量 ${info.provider.env_key ?? "—"} ${info.provider.key_present ? "已设置" : "未设置"}` : "")
           : "后台没有配置默认 AI 来源") +
           `｜默认模型 ${String(info.defaults.model ?? "—")}｜产品版本 ${info.version}`
@@ -277,13 +303,15 @@ export function Settings() {
   });
 
   const runtimeState = info
-    ? { label: "本地 API 已连接", cls: "border-success/25 bg-success/[0.08] text-success" }
+    ? { label: "后台 API 已连接", cls: "border-success/25 bg-success/[0.08] text-success" }
     : err
-      ? { label: "本地 API 未连接", cls: "border-destructive/25 bg-destructive/[0.08] text-destructive" }
+      ? { label: "后台 API 未连接", cls: "border-destructive/25 bg-destructive/[0.08] text-destructive" }
       : { label: "正在检测", cls: "border-border bg-muted/40 text-muted-foreground" };
-  const selectedRuntime = !configured
-    ? "等待连接 AI"
-    : runtimeLabel(runtime.config?.source.provider);
+  const selectedRuntime = configured
+    ? runtimeLabel(runtime.config?.source.provider)
+    : serverDefaultReady
+      ? `${info?.provider?.label ?? info?.provider?.profile ?? "服务端默认模型"}（服务端默认）`
+      : "等待连接 AI";
   const selectedProvider = runtime.config?.source.provider ?? "";
   const localSubscriptionRuntime = configured && ["cli-codex", "cli-claude", "cli-codebuddy"].includes(selectedProvider);
   const localRuntimeName = selectedProvider === "cli-codebuddy" ? "WorkBuddy / CodeBuddy" : selectedProvider === "cli-codex" ? "Codex" : "Claude Code";
@@ -295,7 +323,7 @@ export function Settings() {
         { icon: ShieldCheck, title: "证据纪律", text: "产物经过校验与红线" },
       ]
     : [
-        { icon: Terminal, title: "本地任务", text: "任务状态留在本机" },
+        { icon: Terminal, title: "任务记录", text: "任务状态留在服务端" },
         { icon: Wrench, title: "工具调用", text: "自动调用数据与计算" },
         { icon: Database, title: "长期上下文", text: "可以继续追问和迭代" },
         { icon: ShieldCheck, title: "证据纪律", text: "结果经过校验与红线" },
@@ -308,7 +336,7 @@ export function Settings() {
         subtitle="连接订阅或 API 后就能用：AI 会按问题需要联网搜索、取数和计算，也能跑六阶段研究、多空辩论和回测。"
       />
 
-      {!configured && <GlassCard glow className="mb-5 border-primary/35 bg-primary/[0.06]">
+      {!effectiveConfigured && <GlassCard glow className="mb-5 border-primary/35 bg-primary/[0.06]">
         <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">首次使用</p>
         <h2 className="mt-1 text-xl font-extrabold">先连接 AI</h2>
         <p className="mt-1 text-sm text-muted-foreground">有 Codex、Claude Code 或 WorkBuddy / CodeBuddy 就选订阅接入；只有模型 API 就选 API 接入。连接一次，以后直接使用。</p>
@@ -334,7 +362,7 @@ export function Settings() {
       <div className="mb-4 flex items-start gap-2 rounded-lg border border-success/25 bg-success/5 p-3 text-xs text-muted-foreground">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
         <span>
-          API key <b className="text-foreground">只保存在这台机器的浏览器里</b>，提问时经<b className="text-foreground">本机</b>后端转给你选定的模型服务商，
+          API key <b className="text-foreground">只保存在当前浏览器</b>，提问时经<b className="text-foreground">服务端</b>后端转给你选定的模型服务商，
           用完即弃 —— 不进入本产品的配置文件、日志、台账或仓库。
           <span className="mt-2 block">AI 联网时，搜索词会发送给搜索服务；网页读取可能经 Jina Reader 转发网址及查询参数。请勿提交含私密令牌或签名凭据的链接。</span>
         </span>
@@ -349,7 +377,7 @@ export function Settings() {
             {mode === "subscription" && <Check className="ml-auto h-4 w-4 text-primary" />}
           </div>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            自动检测本机已经安装并登录的 Agent，走对应订阅额度，<b className="text-foreground">免 API key</b>。
+            自动检测服务端已经安装并登录的 Agent，走对应订阅额度，<b className="text-foreground">免 API key</b>。
           </p>
         </button>
 
@@ -375,12 +403,13 @@ export function Settings() {
               Qwen Code 当前需 API key / Coding Plan，DeepSeek CLI 也需 API key，放在右侧 API 接入。
             </p>
             <p className="rounded-lg border border-border/60 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-              已安装并登录 WorkBuddy 桌面版时会直接识别，不需要重复安装或登录 CLI；独立使用 CodeBuddy Code 的用户也可沿用现有 CLI 登录。
+              推荐用腾讯官方独立命令行 CodeBuddy Code：安装后在终端运行 <span className="font-mono">codebuddy</span> 登录一次（跟 WorkBuddy 桌面版的登录分开）。
+              新版 WorkBuddy 桌面版把登录加密保存、只给它自己启动的程序用，本产品借不到；能借到登录的旧版仍会直接识别。
             </p>
             <p className="rounded-lg border border-warning/25 bg-warning/[0.05] px-3 py-2 text-xs leading-relaxed text-muted-foreground">
               三家都可运行对话、有界材料任务和六阶段个股研究；研究阶段只开放产品受控的数据工具（MCP）。
             </p>
-            {agentErr && <p className="rounded-lg border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs text-destructive">本机 Agent 状态检测失败：{agentErr}</p>}
+            {agentErr && <p className="rounded-lg border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs text-destructive">服务端 Agent 状态检测失败：{agentErr}</p>}
             <div className="grid gap-2 sm:grid-cols-3">
               {SUBSCRIPTION_MODELS.map((m) => {
                 const on = cliId === m.id;
@@ -404,7 +433,7 @@ export function Settings() {
                       </div>
                       <div className="truncate text-[11px] text-muted-foreground">{m.description}</div>
                       <div className="mt-0.5 truncate text-[10px] text-muted-foreground" title={detected?.detail}>
-                        {detected?.version ?? detected?.detail ?? "正在读取本机状态"}
+                        {detected?.version ?? detected?.detail ?? "正在读取服务端状态"}
                       </div>
                     </div>
                   </button>
@@ -421,7 +450,7 @@ export function Settings() {
                   ? <>尚未检测到 Codex CLI：运行 <span className="font-mono">npm install -g @openai/codex</span> 安装 OpenAI 官方 CLI，再在终端运行 <span className="font-mono">codex login</span> 用 ChatGPT 账号登录。</>
                   : codex?.status === "probe_failed"
                     ? <>已检测到 Codex CLI，但状态检测没有通过：{codex.detail}。</>
-                    : <>正在检测本机 Codex 状态…</>;
+                    : <>正在检测服务端 Codex 状态…</>;
               return (
                 <p className="rounded-lg border border-border/60 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                   {help}
@@ -431,13 +460,14 @@ export function Settings() {
             {(() => {
               const codebuddy = agentOf("cli-codebuddy");
               if (codebuddy?.status === "ready") return null;
+              // 未登录的原因分两种（独立命令行没登录 / 借不到 WorkBuddy 的登录，#56），文案由后台按实际找到的程序给
               const help = codebuddy?.status === "not_authenticated"
-                ? <>已检测到 CodeBuddy，但没有可用登录态：WorkBuddy 用户请打开应用完成登录；独立 CLI 用户请运行 <span className="font-mono">codebuddy</span> 登录。</>
+                ? <>{codebuddy.detail}。腾讯官方独立命令行的安装命令：<span className="font-mono">npm install -g @tencent-ai/codebuddy-code</span>。</>
                 : codebuddy?.status === "not_installed"
-                  ? <>尚未检测到 WorkBuddy 或 CodeBuddy Code：安装并登录 WorkBuddy 桌面版即可；也可运行 <span className="font-mono">npm install -g @tencent-ai/codebuddy-code</span> 安装腾讯官方 CLI。</>
+                  ? <>尚未检测到 CodeBuddy：运行 <span className="font-mono">npm install -g @tencent-ai/codebuddy-code</span> 安装腾讯官方命令行，再在终端运行 <span className="font-mono">codebuddy</span> 登录。</>
                   : codebuddy?.status === "probe_failed"
                     ? <>已检测到 WorkBuddy / CodeBuddy，但当前版本无法建立受限连接：请先更新 WorkBuddy 或官方 CLI。</>
-                    : <>正在检测本机 CodeBuddy 状态…</>;
+                    : <>正在检测服务端 CodeBuddy 状态…</>;
               return (
                 <p className="rounded-lg border border-border/60 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                   {help}
@@ -518,13 +548,13 @@ export function Settings() {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 {localSubscriptionRuntime
                   ? `用你的 ${localRuntimeName} 订阅回答，按问题需要联网搜索、取数和计算；研究时只开放产品提供的工具。`
-                  : "按问题需要联网搜索、取数和计算（工具调用由产品在本机执行），也能跑多步研究并保留研究任务记录。"}
+                  : "按问题需要联网搜索、取数和计算（工具调用由服务端执行），也能跑多步研究并保留研究任务记录。"}
                 当前运行时：<b className="text-foreground">{selectedRuntime}</b>。
               </p>
             </div>
           </div>
           <div className="mt-4 rounded-xl border border-border/60 bg-background/30 p-3 text-xs leading-5 text-muted-foreground">
-            {!configured ? (
+            {!effectiveConfigured ? (
               <><b className="text-foreground">等待连接 AI。</b> 连接成功后，对话、研究、辩论和回测都用这一个来源。</>
             ) : localSubscriptionRuntime ? (
               <><b className="text-foreground">当前：{localRuntimeName}。</b> 对话、材料任务、六阶段研究、多空辩论和回测都用它；不会暗中换成别家。</>
@@ -562,13 +592,13 @@ export function Settings() {
               )}
             </div>
             <p className="mb-2 text-xs leading-relaxed text-muted-foreground">
-              页面始终用你在上面选的来源；后台默认只给命令行研究和直接调用本机接口的 Agent 用。
+              页面优先用你在上面选的来源；没有单独选择时使用服务端默认来源，命令行研究和直接调用服务端 API 的脚本也使用它。
             </p>
             {info.provider.profile ? (
               <>
                 <Row k="来源" v={info.provider.label ?? info.provider.profile} />
                 <Row k="模板" v={info.provider.profile} mono />
-                <Row k="类型" v={info.provider.kind === "local_agent" ? "本机订阅 Agent（用它自己的登录）" : "模型 API（Chat Completions）"} />
+                <Row k="类型" v={info.provider.kind === "local_agent" ? "服务端订阅 Agent（用它自己的登录）" : "模型 API（Chat Completions）"} />
                 {info.provider.kind === "api" && (
                   <>
                     <Row k="端点" v={info.provider.base_url ?? "—"} mono />
@@ -608,7 +638,7 @@ export function Settings() {
                 改数据根(见下方)里 <span className="font-mono text-xs">config.json</span> 的{" "}
                 <span className="font-mono text-xs">provider.profile</span>,或设环境变量{" "}
                 <span className="font-mono text-xs">VRA_PROVIDER</span>:模型 API 填模板名(见{" "}
-                <span className="font-mono text-xs">providers/</span> 目录),本机订阅填{" "}
+                <span className="font-mono text-xs">providers/</span> 目录),服务端订阅填{" "}
                 <span className="font-mono text-xs">cli-claude</span> / <span className="font-mono text-xs">cli-codex</span> /{" "}
                 <span className="font-mono text-xs">cli-codebuddy</span>
               </li>
@@ -634,6 +664,130 @@ export function Settings() {
 
       <div className="mb-4"><SecContactCard /></div>
       <div className="mb-4"><UpdateSettingsCard /></div>
+
+      <Disclaimer />
+    </div>
+  );
+}
+
+function UserSettingsBody({ auth }: { auth: AuthState }) {
+  const existing = loadUserLlm();
+  const existingIsCli = existing ? isCliProvider(existing.provider) : false;
+  const first = API_MODELS[0]!;
+  const [apiId, setApiId] = useState(apiPresetForSaved(existing));
+  const [baseURL, setBaseURL] = useState(existing && !existingIsCli ? existing.baseURL : (PROVIDER_BASE[first.provider] ?? ""));
+  const [modelName, setModelName] = useState(existing && !existingIsCli ? existing.model : first.id);
+  const [apiKey, setApiKey] = useState(existing && !existingIsCli ? existing.apiKey : "");
+  const [configured, setConfigured] = useState(Boolean(existing && !existingIsCli));
+  const [msg, setMsg] = useState("");
+  const [msgErr, setMsgErr] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [info, setInfo] = useState<ProductInfo | null>(null);
+
+  useEffect(() => {
+    backend.product().then(setInfo).catch(() => {});
+  }, []);
+
+  const verificationOf = (pv: ProviderId): string => info?.provider_templates?.[pv] ?? "";
+  const pickApi = (id: string) => {
+    const m = API_MODELS.find((x) => x.id === id);
+    if (!m) return;
+    setApiId(id); setModelName(modelNameForPreset(id)); setBaseURL(PROVIDER_BASE[m.provider] ?? "");
+    setMsg(""); setMsgErr("");
+  };
+  const say = (ok: string) => { setMsg(ok); setMsgErr(""); };
+  const oops = (bad: string) => { setMsg(""); setMsgErr(bad); };
+
+  const testAndSaveApi = async () => {
+    if (!modelName.trim()) return oops("Model 不能空");
+    if (!apiKey.trim()) return oops("API Key 不能空");
+    const pv = providerOfModel(apiId);
+    if (!baseURL.trim() && pv === "openai-compatible") return oops("自填端点必须给出 Base URL");
+    if (/[{<][A-Za-z_]/.test(baseURL)) return oops("Base URL 里还有占位符没替换");
+    const cfg = { provider: pv, baseURL: baseURL.trim(), apiKey: apiKey.trim(), model: modelName.trim() };
+    setTesting(true); setMsg(""); setMsgErr("");
+    try {
+      await testAndSaveAi(cfg, { read: () => localStorage.getItem(activeLlmKey()), probe: backend.llmProbe, save: saveLlm });
+      setConfigured(true); say("个人 API Key 连接成功：对话与深度研究将使用你自己的额度，不再受站点每日次数限制。");
+    } catch (e) {
+      oops(friendlyAgentError(e));
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const forget = () => {
+    try {
+      clearLlm();
+      setApiKey(""); setConfigured(false); say("已清除个人 API Key，将回退使用账号今日免费额度。");
+    } catch (e) { oops(e instanceof Error ? e.message : String(e)); }
+  };
+
+  const q = auth.quota;
+  return (
+    <div className="mx-auto max-w-4xl">
+      <PageHeader
+        title="接入 AI（个人配额与 BYOK）"
+        subtitle="直接使用站点每日免费额度，或填入你自己的模型 API Key 解除每日对话与深度研究次数限制。"
+      />
+
+      <GlassCard className="mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">当前账号今日额度</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              对话已用 <b className="text-foreground tabular-nums">{q?.chat_used ?? 0} / {q?.chat_limit ?? 20}</b> 次 ·
+              深度研究已用 <b className="text-foreground tabular-nums">{q?.deep_used ?? 0} / {q?.deep_limit ?? 1}</b> 次 ·
+              资料库上限 <b className="text-foreground tabular-nums">{q?.report_quota_mb ?? 50} MB</b>
+            </p>
+          </div>
+          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${configured ? "bg-success/15 text-success" : "bg-primary/15 text-primary"}`}>
+            {configured ? "已配置个人 API Key（不限次数）" : "当前使用站点每日免费额度"}
+          </span>
+        </div>
+      </GlassCard>
+
+      <GlassCard className="mb-4">
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-success/25 bg-success/5 p-3 text-xs text-muted-foreground">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+          <span>
+            个人 API Key <b className="text-foreground">仅保存在当前浏览器的账号隔离存储区</b>，仅在提问时临时发给模型服务商，不写入服务端配置与日志。
+          </span>
+        </div>
+        <div className="space-y-4 text-sm">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">选择模型预设</label>
+            <select value={apiId} onChange={(e) => pickApi(e.target.value)} className={INPUT}>
+              {API_MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}{verificationOf(m.provider) ? `（${VERIFICATION_TEXT[verificationOf(m.provider)] ?? "自定义端点"}）` : ""} —— {m.description}
+                </option>
+              ))}
+            </select>
+            {verificationOf(providerOfModel(apiId)) && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                模板状态：{VERIFICATION_TEXT[verificationOf(providerOfModel(apiId))] ?? "自定义端点"}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">Base URL</label>
+            <input value={baseURL} onChange={(e) => { setBaseURL(e.target.value); setMsg(""); setMsgErr(""); }}
+              placeholder="https://api.deepseek.com" className={`${INPUT} font-mono text-xs`} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">Model</label>
+            <input value={modelName} onChange={(e) => { setModelName(e.target.value); setMsg(""); setMsgErr(""); }}
+              placeholder="模型名称" className={`${INPUT} font-mono text-xs`} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">API Key</label>
+            <input type="password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); setMsg(""); setMsgErr(""); }}
+              placeholder="sk-…" className={`${INPUT} font-mono text-xs`} />
+          </div>
+          <ActionRow onSave={testAndSaveApi} configured={configured} onForget={forget} msg={msg} msgErr={msgErr} busy={testing} />
+        </div>
+      </GlassCard>
 
       <Disclaimer />
     </div>

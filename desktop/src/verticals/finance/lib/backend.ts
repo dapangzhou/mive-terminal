@@ -1,7 +1,7 @@
 /**
  * 与**我们自己的底座**(Node 编排器)通话的一层。
  *
- * 界面整套来自开源版 Vibe-Research;它原来打的是开源版的 Python 后端(`/api/valuation`
+ * 前端界面与后端通用取数接口之间的协议适配层（原语义接口与通用 `/fetch`
  * 这种一问一答的语义接口)。我们的底座只有一个通用取数入口 `/fetch`(端点 id + 证据信封),
  * 外加台账 / 对话 / 辩论 / 运行。**差异全部收在这一层与 `api.ts` 的映射里**,
  * 上游的页面代码一行不用改。
@@ -13,6 +13,7 @@
  */
 import { readAiRuntime, type ExecutionMode, type LlmConfig } from "./llmStore.ts";
 import type { ImportResult } from "./importPositions.ts";
+import type { AdminDashboard } from "./admin.ts";
 import type { NotifyOverview } from "./notify.ts";
 import type { CalendarResult } from "./calendar.ts";
 import type { CandidateResult } from "./candidates.ts";
@@ -42,6 +43,38 @@ export class ApiError extends Error {
   }
 }
 
+/** 一轮对话的最终结果(/chat 的响应体 = /chat/stream 的 done 事件) */
+export interface ChatTurnReply {
+  session: string;
+  reply: string;
+  redacted: number;
+  duration_ms: number;
+  model?: string;
+  truncated?: boolean;
+  tool_activity?: ToolReceipt[];
+  report_sources?: ReportSource[];
+  pending_research?: { id: string; symbol: string; company_name?: string; endpoints: string }[];
+}
+
+export interface ChatSendExtra {
+  history?: { role: "user" | "assistant"; content: string }[];
+  model?: string;
+  allowTruncated?: boolean;
+}
+
+export interface ChatToolMeta {
+  target?: string;
+  ok?: boolean;
+  duration_ms?: number;
+}
+
+/** 流式对话的增量回调(2026-11-14)。onDelta 逐段给正文;onThinking/onTool 给过程状态。 */
+export interface ChatStreamHandlers {
+  onDelta?: (text: string) => void;
+  onThinking?: (text: string) => void;
+  onTool?: (name: string, state: "start" | "done", meta?: ChatToolMeta) => void;
+}
+
 const AGENT_AUTH_ERROR = /401|unauthorized|missing bearer|authentication|not[_ -]?authenticated|token[_ -]?revoked|(?:proxy-)?authorization\s*:|bearer\s+[A-Za-z0-9._~+/=-]{4,}/i;
 const AGENT_TRANSPORT_DETAIL = /reconnecting|unexpected status|https?:\/\/|wss?:\/\/|cf-ray|x-(?:request|trace)-id|<\s*!?doctype|<\s*html\b/i;
 /** 只有这些由产品自己定义、文案受控的错误码可以把 message 原样展示。其余 Agent 错误默认收口。 */
@@ -63,11 +96,14 @@ const SAFE_AGENT_MESSAGE_CODES = new Set([
   "network_error", "http_error", "redirect", "bad_json", "upstream_error", "empty_choice",
   // 模型 API 拒绝 key / 限流 / 拒绝请求 / 地址跳转:文案是后端 publicApiFailure 写死的,不含上游原文
   "api_key_rejected", "api_rate_limited", "api_request_rejected", "api_redirect",
+  // 每日 AI 额度(usage_guard):后端写死,原样显示 —— 别让用户去查一个没坏的连接
+  "ai_daily_limit_ip", "ai_daily_limit_total",
   "confirmation_expired", "source_changed",
   // 远程访问模式的页面服务器(desktop/remote-access.ts)给的:链接失效 / 请求来源不对,文案是产品自己写的
   "access_required", "forbidden_origin",
   // 远程访问模式下后台拒绝的两类页面操作(改 WorkBuddy 位置 / 填 IP、localhost 当模型地址),文案是产品自己写的
   "remote_forbidden", "remote_base_url_forbidden",
+  "bad_model", "operator_only", "login_required", "user_quota_exceeded", "visitor_quota_exceeded", "admin_env_account",
 ]);
 
 /**
@@ -99,6 +135,10 @@ export function friendlyAgentError(error: unknown): string {
   //    `api_unreachable` 是页面代理（vite）在 API 拒连时给的码；nginx 的 502 是 HTML（下面那条
   //    「传输细节」分支认 `<\s*html\b`）—— 两条都要在这里拦下，否则 HTML 502 又会退回"去设置检查"。
   if (code === "api_unreachable" || status >= 500) return SERVICE_UNAVAILABLE_MESSAGE;
+  // 429 = 限流 / 今日额度，不是 AI 连接故障。后端 JSON 的文案（api_rate_limited / ai_daily_limit_*）
+  // 原样显示；nginx 的 HTML 429（含默认页）给一句可行动的限流提示。
+  if (code === "ai_daily_limit_ip" || code === "ai_daily_limit_total" || code === "api_rate_limited" || code === "user_quota_exceeded" || code === "visitor_quota_exceeded" || code === "login_required") return raw;
+  if (status === 429) return "AI 接口请求过于频繁或今日额度已用完，请稍后重试 —— 与你的 AI 接入无关。";
   if (AGENT_TRANSPORT_DETAIL.test(raw)) {
     return "当前 AI 暂时没有连接成功。请到「接入 AI」检查当前连接后重试。";
   }
@@ -178,6 +218,34 @@ export interface Evidence {
   record_key?: string;
 }
 
+export type TripwireOperator = "gte" | "lte" | "chg_gte" | "chg_lte";
+export type TripwireKind = "stock" | "futures";
+export interface TripwireRule {
+  id: string;
+  symbol: string;
+  name: string;
+  kind: TripwireKind;
+  op: TripwireOperator;
+  threshold: number;
+  note: string;
+  enabled: boolean;
+  created_at: string;
+  last_triggered_at?: string | null;
+  last_value?: number | null;
+}
+export interface TripwiresViewResult {
+  rules: TripwireRule[];
+  cooldown_hours: number;
+  max_rules: number;
+}
+export interface TripwireEvalHit {
+  id: string;
+  symbol: string;
+  name: string;
+  detail: string;
+  note: string;
+}
+
 export interface Envelope {
   script: string;
   symbol: string;
@@ -238,9 +306,15 @@ function requestRuntime(llm?: unknown): { llm: unknown; executionMode: Execution
  *    组件卸载时放弃等待即可 —— 取消语义留给真正需要取消的那些路径。
  */
 const READ_CACHE_TTL_MS = 60_000;
-const READ_CACHE_PATHS = ["/ledger", "/notify", "/product", "/update"];
+const READ_CACHE_PATHS = ["/ledger", "/notify", "/product", "/update", "/view/holdings"];
 const readCache = new Map<string, { at: number; body: unknown }>();
 const readFlights = new Map<string, Promise<unknown>>();
+
+// 持仓仅合并同时在途的读取，不缓存金额；通知短缓存 15 秒，其余保持 60 秒。
+function readTtl(path: string): number {
+  const base = path.split("?")[0];
+  return base === "/view/holdings" ? 0 : base === "/notify" ? 15_000 : READ_CACHE_TTL_MS;
+}
 
 /**
  * 只读缓存的**代次**:写操作失败不了它,写完要立刻看得见。
@@ -256,9 +330,13 @@ let readEpoch = 0;
 function invalidateReadCache(...paths: string[]): void {
   readEpoch += 1;
   for (const p of paths) {
-    readCache.delete(p);
-    readFlights.delete(p);   // 在途的那次也可能带的是写之前的快照:让后来的读者重新发一次
+    for (const key of readCache.keys()) if (key === p || key.startsWith(`${p}?`)) readCache.delete(key);
+    for (const key of readFlights.keys()) if (key === p || key.startsWith(`${p}?`)) readFlights.delete(key);
   }
+}
+
+export function resetBackendUserCache(): void {
+  invalidateReadCache("/ledger", "/notify", "/view/holdings", "/product");
 }
 
 /**
@@ -314,6 +392,8 @@ export function pageCacheFresh(entry: { at: number; body: unknown } | undefined,
 function cacheableRead(path: string, init?: RequestInit): boolean {
   if (init?.body !== undefined) return false;
   if (init?.method !== undefined && init.method.toUpperCase() !== "GET") return false;
+  // 强制最新的差集写入与可取消的调用不共享缓存/AbortSignal。
+  if (init?.cache === "no-store" || init?.signal || init?.headers) return false;
   return READ_CACHE_PATHS.some((p) => path === p || path.startsWith(`${p}?`));
 }
 
@@ -349,7 +429,7 @@ const RETRY_POST_PATHS = [/^\/fetch$/, /^\/page\//, /^\/view\//];
  *    502 窗口，看到的是"服务端短暂不可用"（文案已改对）；只读路径早就重试，对话路径当时是"绝不重试"，
  *    于是用户点一次就失败一次。窗口只有一两秒，等一等再发就好。
  */
-const TALK_PATHS = [/^\/chat$/, /^\/translate-headlines$/, /^\/guided-tool\//, /^\/llm-probe$/];
+const TALK_PATHS = [/^\/chat$/, /^\/chat\/stream$/, /^\/translate-headlines$/, /^\/guided-tool\//, /^\/llm-probe$/];
 const TALK_RETRY_STATUS = new Set([502, 503]);
 /** 对话类的重发预算比只读小得多（用户在等）：3 次 × 1.2 秒 ≈ 2.4 秒，正好盖住 systemd 重启窗口（实测 1-3 秒） */
 export const talkRetryPolicy = { attempts: 3, delayMs: 1200 };
@@ -361,6 +441,27 @@ function retryableRequest(path: string, init?: RequestInit): boolean {
   if (method === "GET") return true;
   if (method !== "POST") return false;
   return RETRY_POST_PATHS.some((re) => re.test(path));
+}
+
+/**
+ * 启动脚本(public/boot-ledger.js)**已经替我们发出的**那次自选台账请求。
+ *
+ * 🔴 为什么要有它(2026-10-31 线上追踪):挂载必须等 `/api/ledger`,而请求要等主 JS 解析完
+ *    才发;LCP 元素就在挂载之后。把同一个请求提前到页面解析阶段发,能省掉一整个跨境往返,
+ *    又不改变「读不到台账不挂载」的语义。
+ * 🟢 只认**完全一致**的 GET 地址,并且只消费一次;预取失败时返回 null,调用方照常取数。
+ */
+function takeBootLedger(path: string, init?: RequestInit): Promise<Response> | null {
+  if ((init?.method ?? "GET").toUpperCase() !== "GET") return null;
+  const w = globalThis as typeof globalThis & {
+    __vraBootLedger?: { url?: unknown; response?: unknown };
+  };
+  const pre = w.__vraBootLedger;
+  if (!pre || pre.url !== `/api${path}`) return null;
+  const p = pre.response as Promise<Response> | undefined;
+  if (!p || typeof (p as { then?: unknown }).then !== "function") return null;
+  delete w.__vraBootLedger;
+  return p;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -375,9 +476,15 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const epochAtStart = readEpoch;   // 这次请求开始时的代次:回来时代次变了就不许写缓存(见 invalidateReadCache)
   if (cacheable) {
     const hit = readCache.get(path);
-    if (hit && Date.now() - hit.at < READ_CACHE_TTL_MS) return structuredClone(hit.body) as T;
+    if (hit && Date.now() - hit.at < readTtl(path)) return structuredClone(hit.body) as T;
     const flying = readFlights.get(path);
-    if (flying) return flying as Promise<T>;
+    if (flying) return structuredClone(await flying) as T;
+  }
+  // 启动预取只可能命中自选台账这一条；拿到响应就省掉这一次网络。失败则忽略，下面照常取。
+  const boot = takeBootLedger(path, init);
+  let preloaded: Response | null = null;
+  if (boot) {
+    try { preloaded = await boot; } catch { preloaded = null; }
   }
   const task = (async (): Promise<T> => {
   const agentPath = isAgentPath(path);
@@ -386,14 +493,19 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   for (let attempt = 1; ; attempt++) {
   try {
-    res = await fetch(`/api${path}`, {
-      ...init,
-      headers: {
-        Accept: "application/json",
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...init?.headers,
-      },
-    });
+    if (preloaded) {
+      res = preloaded;   // 只用于第一次尝试；若它是 5xx，重试时再走真实 fetch
+      preloaded = null;
+    } else {
+      res = await fetch(`/api${path}`, {
+        ...init,
+        headers: {
+          Accept: "application/json",
+          ...(init?.body ? { "Content-Type": "application/json" } : {}),
+          ...init?.headers,
+        },
+      });
+    }
   } catch (e) {
     // 用户取消/切换模式不是连接故障，保留 AbortError 给界面识别。
     init?.signal?.throwIfAborted();
@@ -436,6 +548,12 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(`返回不是 JSON:${text.slice(0, 120)}`, res.status, "bad_response");
   }
+  // 后端长任务在心跳模式下已经先发过 200；真正的业务错误用这个专用标记回传，
+  // 不能把 `{error}` 当作成功对象继续往下走。
+  if (body && typeof body === "object" && (body as { __vra_transport_error?: unknown }).__vra_transport_error === true) {
+    const b = body as { error?: string; message?: string };
+    throw new ApiError(b.message ?? b.error ?? "长任务执行失败", 200, b.error ?? "upstream_error");
+  }
   if (!res.ok) {
     const b = body as { error?: string; message?: string } | null;
     const code = b?.error ?? String(res.status);
@@ -443,7 +561,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     const message = agentPath ? friendlyAgentError(new ApiError(raw, res.status, code)) : raw;
     throw new ApiError(message, res.status, code === "turn_failed" && AGENT_AUTH_ERROR.test(raw) ? "agent_not_ready" : code);
   }
-  if (cacheable && epochAtStart === readEpoch) readCache.set(path, { at: Date.now(), body });
+  if (cacheable && readTtl(path) > 0 && epochAtStart === readEpoch) readCache.set(path, { at: Date.now(), body });
   // 页面查询:只在"这一屏真有数据"时入缓存 —— failed 的一屏不缓存,否则用户点刷新前
   // 会一直看到那份"取不到"的空屏(oldest_fetched_at 为 null 的也被 pageCacheFresh 挡住)。
   if (pageKey && pageCacheable(body)) pageCache.set(pageKey, { at: Date.now(), body });
@@ -451,13 +569,14 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   })();
   if (cacheable) {
     readFlights.set(path, task);
-    void task.then(() => readFlights.delete(path), () => readFlights.delete(path));
+    const clearFlight = () => { if (readFlights.get(path) === task) readFlights.delete(path); };
+    void task.then(clearFlight, clearFlight);
   }
   if (pageKey) {
     pageFlights.set(pageKey, task);
     void task.then(() => pageFlights.delete(pageKey), () => pageFlights.delete(pageKey));
   }
-  return task;
+  return cacheable ? structuredClone(await task) : task;
 }
 
 async function ensureSelectedLocalAgentReady(llm: unknown, signal?: AbortSignal): Promise<void> {
@@ -487,6 +606,8 @@ export const backend = {
       body: JSON.stringify({ kind: "position", files, llm: runtime.llm, executionMode: runtime.executionMode }) });
   },
   health: () => call<{ ok: boolean; version: string }>("/health"),
+  /** 管理员后台数据面板：服务端另有一道管理员 cookie 闸门，匿名访问会拿到 403。 */
+  adminDashboard: (days = 7) => call<AdminDashboard>(`/admin/dashboard?days=${Math.max(1, Math.min(30, Math.floor(days)))}`),
   product: () => call<ProductInfo>("/product"),
   /** 新版提示:到点了后端才去 GitHub 查(每天一次,没查成隔一小时再试);关掉后不联网 */
   update: () => call<UpdateInfo>("/update"),
@@ -568,21 +689,26 @@ export const backend = {
       }),
     }),
 
-  ledger: () =>
+  ledger: (opts: { kinds?: string[]; metadata?: boolean; fresh?: boolean } = {}) =>
     call<{
       kinds: Record<string, { label: string; properties: Record<string, unknown>; required: string[] }>;
       labels: { fields: Record<string, string>; enums: Record<string, string> };
       records: Record<string, LedgerRecord[]>;
       issues: Record<string, { id: string; why: string }[]>;
-    }>("/ledger"),
+    }>(`/ledger${opts.kinds || opts.metadata === false ? `?${new URLSearchParams({
+      ...(opts.kinds ? { kinds: [...new Set(opts.kinds)].sort().join(",") } : {}),
+      ...(opts.metadata === false ? { meta: "0" } : {}),
+    })}` : ""}`, opts.fresh ? { cache: "no-store" } : undefined),
   ledgerSave: async (kind: string, record: Record<string, unknown>) => {
     const r = await call<LedgerRecord>(`/ledger/${encodeURIComponent(kind)}`, { method: "POST", body: JSON.stringify(record) });
-    invalidateReadCache("/ledger");        // 写完立刻重读要看到刚写的(见 invalidateReadCache 的注释)
+    invalidateReadCache("/ledger");
+    invalidateReadCache("/view/holdings");
     return r;
   },
   ledgerDelete: async (kind: string, id: string) => {
     const r = await call<{ removed: boolean }>(`/ledger/${encodeURIComponent(kind)}/delete`, { method: "POST", body: JSON.stringify({ id }) });
     invalidateReadCache("/ledger");
+    invalidateReadCache("/view/holdings");
     return r;
   },
 
@@ -636,6 +762,7 @@ export const backend = {
   holdingsAct: async (body: { action: "migrate" | "adopt" | "discard"; id?: string; method: CostMethod }) => {
     const r = await call<{ result: MigrationResult; view: HoldingsView }>("/view/holdings", { method: "POST", body: JSON.stringify(body) });
     invalidateReadCache("/ledger");
+    invalidateReadCache("/view/holdings");
     return r;
   },
   /** 从表格导入前预览(不写):每行数据对不对、是否和已记的一样、按勾选写进去后会不会算不了 */
@@ -645,10 +772,17 @@ export const backend = {
   holdingsImport: async (rows: Record<string, unknown>[], method: CostMethod) => {
     const r = await call<{ imported: { backup: string; imported: number; ids: string[] }; view: HoldingsView }>("/view/holdings", { method: "POST", body: JSON.stringify({ action: "import", rows, method }) });
     invalidateReadCache("/ledger");
+    invalidateReadCache("/view/holdings");
     return r;
   },
   /** 收益率:服务端读台账流水、取历史日线逐日估值(慢,持仓多时十几秒);结果交给 perfView.parsePerf */
   holdingsPerf: (signal?: AbortSignal) => call<unknown>("/view/holdings_perf", { signal }),
+  tripwires: () => call<TripwiresViewResult>("/view/tripwires"),
+  tripwiresAct: (body: Record<string, unknown>) =>
+    call<TripwiresViewResult & { checked?: number; triggered?: TripwireEvalHit[]; warnings?: string[]; evaluated_at?: string }>(
+      "/view/tripwires",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
 
   /**
    * 一轮对话。
@@ -660,20 +794,160 @@ export const backend = {
    * 一轮对话。`llm` = 用户自己在「接入 AI」里配的那一份；不给则读取全局 AI 来源。
    * 🔴 key 随请求发给**本机**后端，用完即弃：不写配置文件、不进日志、不入账本。
    */
-  chat: async (message: string, session = "default", signal?: AbortSignal, llm?: unknown) => {
-    // 🔴 **默认就带上用户那份**，不靠调用方记得传。
-    //    上一版要求每个入口自己传 —— 结果三个入口里有两个（Agent 面板、agents.ts）漏了，
-    //    表现是"用户在界面上选的模型没生效"，而对话照常成功、界面上看不出任何异常。
+  chat: async (
+    message: string,
+    session = "default",
+    signal?: AbortSignal,
+    llm?: unknown,
+    thinking?: "on" | "off",
+    extra?: ChatSendExtra,
+  ) => {
     const runtime = requestRuntime(llm);
     await ensureSelectedLocalAgentReady(runtime.llm, signal);
     signal?.throwIfAborted();
-    return await call<{ session: string; reply: string; redacted: number; duration_ms: number; tool_activity?: ToolReceipt[]; report_sources?: ReportSource[]; pending_research?: { id: string; symbol: string; company_name?: string; endpoints: string }[] }>("/chat", {
+    return await call<ChatTurnReply>("/chat", {
       method: "POST",
-      // requestRuntime 已按 `!== undefined` 处理调用方覆盖，显式 null 会继续传给后端形状校验，
-      // 不会被真值判断吃掉。AI 来源与执行方式必须在同一请求体里一起发送。
-      body: JSON.stringify({ session, message, executionMode: runtime.executionMode, llm: runtime.llm }),
+      body: JSON.stringify({
+        session, message, executionMode: runtime.executionMode, llm: runtime.llm,
+        ...(thinking ? { thinking } : {}),
+        ...(extra?.history?.length ? { history: extra.history } : {}),
+        ...(extra?.model && runtime.llm === undefined ? { model: extra.model } : {}),
+        ...(extra?.allowTruncated ? { allowTruncated: true } : {}),
+      }),
       signal,
     });
+  },
+
+  /**
+   * 一轮**流式**对话(2026-11-14):走 /chat/stream 的 SSE,正文增量经 handlers.onDelta 逐段给出,
+   * 思考与工具进度经 onThinking / onTool 给出;返回值与 chat() 完全同形(done 事件里的最终结果,
+   * 已过服务端 gate —— 界面在 done 时用它整体替换流式缓冲,保证最终显示的是核对后的那份)。
+   *
+   * 🔴 重试口径与 TALK_PATHS 一致:只在"请求根本没到 API"(502/503)时重发;
+   *    流已经开始后断掉不重发 —— 那头可能已经跑过一半,重发会重复消耗额度。
+   * 🔴 旧后端没有 /chat/stream(404/405)时退回 chat():部署窗口里新旧前端/后端交错也不至于不可用。
+   */
+  chatStream: async (
+    message: string,
+    session = "default",
+    signal?: AbortSignal,
+    llm?: unknown,
+    handlers: ChatStreamHandlers = {},
+    thinking?: "on" | "off",
+    extra?: { history?: { role: "user" | "assistant"; content: string }[]; model?: string; allowTruncated?: boolean },
+  ): Promise<ChatTurnReply> => {
+    const runtime = requestRuntime(llm);
+    await ensureSelectedLocalAgentReady(runtime.llm, signal);
+    signal?.throwIfAborted();
+    const allowTruncated = extra?.allowTruncated ?? true;
+    const body = JSON.stringify({
+      session,
+      message,
+      executionMode: runtime.executionMode,
+      llm: runtime.llm,
+      ...(thinking ? { thinking } : {}),
+      ...(extra?.history?.length ? { history: extra.history } : {}),
+      ...(extra?.model && runtime.llm === undefined ? { model: extra.model } : {}),
+      ...(allowTruncated ? { allowTruncated: true } : {}),
+    });
+    let res: Response;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        res = await fetch("/api/chat/stream", {
+          method: "POST",
+          headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+          body,
+          signal,
+        });
+      } catch (e) {
+        signal?.throwIfAborted();
+        if (attempt < talkRetryPolicy.attempts) {
+          await fetchRetryPolicy.sleep(talkRetryPolicy.delayMs);
+          continue;
+        }
+        throw new ApiError("请求被中断了（网络波动或切换页面时常见）。本轮没有完成，请重试。", 0, "network_interrupted");
+      }
+      // 只在还没开始流(整包错误响应)时才可能重发;502/503 = 重启窗口,与 TALK_PATHS 同一判据
+      if ((res.status === 502 || res.status === 503) && attempt < talkRetryPolicy.attempts) {
+        await fetchRetryPolicy.sleep(talkRetryPolicy.delayMs);
+        continue;
+      }
+      break;
+    }
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!res.ok || !contentType.includes("text/event-stream")) {
+      if (res.status === 404 || res.status === 405) return backend.chat(message, session, signal, llm, thinking, { ...extra, allowTruncated });
+      const text = await res.text();
+      let b: { error?: string; message?: string } | null = null;
+      try { b = text ? JSON.parse(text) : null; } catch { /* 代理错误页是 HTML,下面按状态码收口 */ }
+      if (res.status >= 500) throw new ApiError(SERVICE_UNAVAILABLE_MESSAGE, res.status, "api_unreachable");
+      const code = b?.error ?? String(res.status);
+      const raw = b?.message ?? b?.error ?? `HTTP ${res.status}`;
+      throw new ApiError(friendlyAgentError(new ApiError(raw, res.status, code)), res.status, code);
+    }
+    let result: ChatTurnReply | null = null;
+    let failure: ApiError | null = null;
+    let eventName = "";
+    let dataLines: string[] = [];
+    const dispatch = () => {
+      const name = eventName || "message";
+      const payload = dataLines.join("\n");
+      eventName = "";
+      dataLines = [];
+      if (!payload) return;
+      let data: Record<string, unknown>;
+      try { data = JSON.parse(payload) as Record<string, unknown>; } catch { return; }
+      if (name === "delta") { if (typeof data.text === "string") handlers.onDelta?.(data.text); }
+      else if (name === "thinking") { if (typeof data.text === "string") handlers.onThinking?.(data.text); }
+      else if (name === "tool") {
+        if (typeof data.name === "string") {
+          const meta: ChatToolMeta = {
+            ...(typeof data.target === "string" && data.target ? { target: data.target } : {}),
+            ...(typeof data.ok === "boolean" ? { ok: data.ok } : {}),
+            ...(typeof data.duration_ms === "number" ? { duration_ms: data.duration_ms } : {}),
+          };
+          handlers.onTool?.(data.name, data.state === "done" ? "done" : "start", meta);
+        }
+      }
+      else if (name === "done") result = data as unknown as ChatTurnReply;
+      else if (name === "error") {
+        const code = String(data.error ?? "upstream_error");
+        const raw = String(data.message ?? data.error ?? "对话失败");
+        failure = new ApiError(friendlyAgentError(new ApiError(raw, 200, code)), 200, code);
+      }
+    };
+    try {
+      const reader = res.body?.getReader();
+      if (!reader) throw new ApiError("当前浏览器不支持读取流式回复", 0, "bad_response");
+      const decoder = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl = buf.indexOf("\n");
+        while (nl >= 0) {
+          const line = buf.slice(0, nl).replace(/\r$/, "");
+          buf = buf.slice(nl + 1);
+          if (line === "") dispatch();
+          else if (line.startsWith("event:")) eventName = line.slice(6).trim();
+          else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
+          // 其余(SSE 注释心跳等)忽略
+          nl = buf.indexOf("\n");
+        }
+        if (failure) { await reader.cancel().catch(() => { /* 已出错 */ }); break; }
+      }
+      buf += decoder.decode();
+      if (buf.trim()) { dataLines.push(buf.replace(/^data: ?/, "")); dispatch(); }
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (e instanceof ApiError) throw e;
+      // 流中途被掐断:不重发(见上),如实说本轮没完成
+      throw new ApiError("回答进行到一半时连接被中断了（网络波动常见）。已显示的部分不代表完整回答，请重试。", 0, "network_interrupted");
+    }
+    if (failure) throw failure;
+    if (!result) throw new ApiError("连接提前结束，本轮没有完成，请重试。", 0, "network_interrupted");
+    return result;
   },
 
   confirmChatResearch: (id: string, signal?: AbortSignal) => call<{ run_id: string }>("/chat/confirm-research", {
@@ -825,7 +1099,217 @@ export const backend = {
   },
   report: (id: string) =>
     call<{ run_id: string; report: string | null; appendix: string | null; availability: "ready" | "unvalidated" | "missing"; run_status: string | null }>(`/runs/${encodeURIComponent(id)}/report`),
+
+  // 云端 AI 会话历史
+  chatsList: () => call<{ threads: CloudChatThread[] }>("/chats"),
+  chatsSave: (thread: CloudChatThread) =>
+    call<{ ok: boolean; thread: CloudChatThread }>("/chats", { method: "POST", body: JSON.stringify(thread) }),
+  chatsDelete: (threadId: string) =>
+    call<{ deleted: boolean }>(`/chats/${encodeURIComponent(threadId)}/delete`, { method: "POST", body: "{}" }),
+
+  // 管理后台用户、策略、审计与存储维护
+  adminUsers: () => call<AdminUsersOverview>("/admin/users"),
+  adminSetRegistrationMode: (mode: "open" | "invite" | "closed") =>
+    call<{ ok: boolean; registration_mode: "open" | "invite" | "closed"; settings?: AdminSiteSettings }>("/admin/settings", {
+      method: "POST",
+      body: JSON.stringify({ registration_mode: mode }),
+    }),
+  adminUpdateSettings: (patchBody: {
+    registration_mode?: "open" | "invite" | "closed";
+    default_daily_chat_limit?: number;
+    default_daily_deep_limit?: number;
+    default_report_quota_mb?: number;
+    visitor_daily_chat_limit?: number | null;
+    announcement?: { enabled: boolean; level: "info" | "warn" | "success"; title: string; message: string };
+  }) =>
+    call<{ ok: boolean; registration_mode: "open" | "invite" | "closed"; settings: AdminSiteSettings }>("/admin/settings", {
+      method: "POST",
+      body: JSON.stringify(patchBody),
+    }),
+  adminUpdateUser: (patchBody: { user_id: string; status?: "active" | "disabled"; daily_chat_limit?: number; daily_deep_limit?: number; report_quota_mb?: number }) =>
+    call<{ ok: boolean; user: Record<string, unknown> }>("/admin/users/update", {
+      method: "POST",
+      body: JSON.stringify(patchBody),
+    }),
+  adminResetUserPassword: (user_id: string, new_password?: string) =>
+    call<{ ok: boolean; user: AdminManagedUser; temporary_password: string; revoked_sessions: number }>("/admin/users/reset-password", {
+      method: "POST",
+      body: JSON.stringify(new_password ? { user_id, new_password } : { user_id }),
+    }),
+  adminRevokeUserSessions: (user_id: string) =>
+    call<{ ok: boolean; user_id: string; revoked_sessions: number }>("/admin/users/revoke-sessions", {
+      method: "POST",
+      body: JSON.stringify({ user_id }),
+    }),
+  adminResetUserQuota: (user_id: string) =>
+    call<{ ok: boolean; user_id: string; day: string; cleared: boolean }>("/admin/users/reset-quota", {
+      method: "POST",
+      body: JSON.stringify({ user_id }),
+    }),
+  adminDeleteUser: (user_id: string) =>
+    call<{ ok: boolean; deleted: boolean; user_id: string; username: string; freed_bytes: number }>("/admin/users/delete", {
+      method: "POST",
+      body: JSON.stringify({ user_id }),
+    }),
+  adminCreateInvite: (input: { count?: number; code?: string; max_uses?: number; note?: string; expires_at?: string; expires_in_days?: number }) =>
+    call<{ ok: boolean; invite: AdminInviteCode; invites?: AdminInviteCode[] }>("/admin/invites/create", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  adminDisableInvite: (code: string, disabled = true) =>
+    call<{ ok: boolean; invite: AdminInviteCode }>("/admin/invites/disable", {
+      method: "POST",
+      body: JSON.stringify({ code, disabled }),
+    }),
+  adminDeleteInvite: (code: string) =>
+    call<{ ok: boolean; deleted: boolean; code: string }>("/admin/invites/delete", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  adminAuditLogs: (limit = 100) => call<{ entries: AdminAuditEntry[] }>(`/admin/audit?limit=${encodeURIComponent(String(limit))}`),
+  adminStorage: () => call<AdminStorageBreakdown>("/admin/storage"),
+  adminMaintenance: (action: AdminMaintenanceAction) =>
+    call<AdminMaintenanceResult>("/admin/maintenance", {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
 };
+
+export interface CloudChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  thinking?: string;
+  tools?: unknown[];
+  sources?: unknown[];
+  pendingResearch?: unknown[];
+  at: number;
+}
+
+export interface CloudChatThread {
+  thread_id: string;
+  title: string;
+  messages: CloudChatMessage[];
+  updated_at: number;
+  created_at: number;
+  message_count?: number;
+}
+
+export interface AdminManagedUser {
+  id: string;
+  username: string;
+  display_name: string;
+  role: "user" | "admin";
+  status: "active" | "disabled";
+  daily_chat_limit: number;
+  daily_deep_limit: number;
+  report_quota_mb: number;
+  created_at: string;
+  last_login_at: string | null;
+  today_chat_used: number;
+  today_deep_used: number;
+  thread_count: number;
+  active_sessions: number;
+  workspace_bytes: number;
+  doc_count: number;
+  record_count: number;
+}
+
+export interface AdminSiteSettings {
+  registration_mode: "open" | "invite" | "closed";
+  default_daily_chat_limit: number;
+  default_daily_deep_limit: number;
+  default_report_quota_mb: number;
+  visitor_daily_chat_limit: number;
+  visitor_limit_overridden: boolean;
+  announcement: {
+    enabled: boolean;
+    level: "info" | "warn" | "success";
+    title: string;
+    message: string;
+    updated_at: string;
+  };
+}
+
+export interface AdminUsersSummary {
+  total_users: number;
+  active_users: number;
+  disabled_users: number;
+  active_sessions: number;
+  total_threads: number;
+  today_active_users: number;
+  today_user_chats: number;
+  today_user_deeps: number;
+  today_visitor_ips: number;
+  today_visitor_chats: number;
+  total_workspace_bytes: number;
+  active_invites: number;
+}
+
+export interface AdminInviteCode {
+  code: string;
+  max_uses: number;
+  used_count: number;
+  note: string;
+  expires_at: string | null;
+  disabled: boolean;
+  created_by: string;
+  created_at: string;
+}
+
+export interface AdminUsersOverview {
+  registration_mode: "open" | "invite" | "closed";
+  settings?: AdminSiteSettings;
+  summary?: AdminUsersSummary;
+  users: AdminManagedUser[];
+  invites: AdminInviteCode[];
+}
+
+export interface AdminAuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  detail: Record<string, unknown>;
+  ip: string;
+}
+
+export interface AdminStorageItem {
+  key: string;
+  label: string;
+  bytes: number;
+  files: number;
+  truncated: boolean;
+}
+
+export interface AdminStorageBreakdown {
+  generated_at: string;
+  total_bytes: number;
+  items: AdminStorageItem[];
+  auth_db: {
+    bytes: number;
+    active_sessions: number;
+    expired_sessions: number;
+    old_quota_rows: number;
+    audit_log_rows: number;
+    cloud_threads: number;
+  };
+}
+
+export type AdminMaintenanceAction =
+  | "purge_expired_sessions"
+  | "purge_old_quota"
+  | "vacuum_auth_db"
+  | "clear_relay_cache"
+  | "refresh_dashboard_cache";
+
+export interface AdminMaintenanceResult {
+  ok: true;
+  action: AdminMaintenanceAction;
+  summary: string;
+  detail: Record<string, number>;
+}
 
 export interface LedgerRecord {
   id: string;
@@ -853,6 +1337,8 @@ export interface ProductInfo {
     env_key: string | null;
     key_present: boolean | null;
     verification: ApiVerification | null;
+    default_model?: string | null;
+    selectable_models?: { id: string; label: string; tier?: "fast" | "deep" }[];
   };
   defaults: Record<string, unknown>;
   paths: { data_root: string; python: string };

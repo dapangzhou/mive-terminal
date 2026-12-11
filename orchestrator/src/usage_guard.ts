@@ -23,10 +23,13 @@ import path from "node:path";
 
 import { safePath } from "./service.ts";
 
-/** 会消耗模型额度的写路由（与 nginx 限速的那一组保持一致；`/page/*` 是纯取数，不算）。 */
+/** 会消耗模型额度的写路由（与 nginx 限速的那一组保持一致；`/page/*` 与 `/tool/*` 是确定性取数/计算，不算）。
+ *  🔴 `/tool/*` 由 Python 工具进程执行，环境里没有 provider key，不会调用模型。2026-10-27 线上回归：
+ *     一个 K 线脚本把 `/tool/kline` 记成了 100 次 AI 调用，耗尽了当日额度，真正要聊天的人被 429。
+ */
 const AI_ROUTES: readonly RegExp[] = [
-  /^\/chat$/, /^\/tasks$/, /^\/tasks\/resume$/, /^\/research$/, /^\/debate$/, /^\/debate\/[^/]+\/advance$/,
-  /^\/translate-headlines$/, /^\/guided-tool\/[^/]+$/, /^\/llm-probe$/, /^\/import$/, /^\/tool\/[^/]+$/,
+  /^\/chat$/, /^\/chat\/stream$/, /^\/tasks$/, /^\/tasks\/resume$/, /^\/research$/, /^\/debate$/, /^\/debate\/[^/]+\/advance$/,
+  /^\/translate-headlines$/, /^\/guided-tool\/[^/]+$/, /^\/llm-probe$/, /^\/import$/,
 ];
 
 export function isAiRoute(pathname: string): boolean {
@@ -93,9 +96,13 @@ function countersFor(dataRoot: string, d: string): DayCounters {
     for (const line of text.split("\n")) {
       if (!line.trim()) continue;
       try {
-        const row = JSON.parse(line) as { ip?: unknown; rejected?: unknown };
+        const row = JSON.parse(line) as { ip?: unknown; route?: unknown; rejected?: unknown };
         // 🔴 被拒绝的那次只留痕、不计数:重建与内存计数必须同一口径,否则"重启不清零"会把拒绝又算回来
         if (row.rejected === true) continue;
+        // 🔴 只按**当前** AI 路由口径重建:旧版本曾把 /tool/* 记进 AI 账本,那些行不能继续占额度
+        //    (2026-10-27 线上回归:K 线脚本耗尽 100 次/日额度)。
+        const route = typeof row.route === "string" ? row.route : "";
+        if (!isAiRoute(route)) continue;
         const ip = typeof row.ip === "string" && row.ip ? row.ip : "-";
         fresh.byIp.set(ip, (fresh.byIp.get(ip) ?? 0) + 1);
         fresh.total += 1;
@@ -113,10 +120,11 @@ export function aiGuard(dataRoot: string, ip: string, env: NodeJS.ProcessEnv = p
   const limits = aiLimits(env);
   const c = countersFor(dataRoot, dayKey());
   if (limits.total > 0 && c.total >= limits.total) {
-    return { ok: false, code: 429, error: "ai_daily_limit_total", message: `本服务今日 AI 调用总量已达上限（${limits.total} 次），请明天再来或自备 API key（「接入 AI」）。` };
+    return { ok: false, code: 429, error: "ai_daily_limit_total", message: `本服务今日 AI 调用总量已达上限（${limits.total} 次），请明天再来。` };
   }
   if (limits.perIp > 0 && (c.byIp.get(ip) ?? 0) >= limits.perIp) {
-    return { ok: false, code: 429, error: "ai_daily_limit_ip", message: `本 IP 今日 AI 调用已达上限（${limits.perIp} 次），请明天再来；也可以在「接入 AI」里用你自己的 API key。` };
+    // 不提示"用你自己的 key":护栏在读取请求体之前执行,自备 key 也过不去;这句承诺与实现对不上(2026-10-27 复核)。
+    return { ok: false, code: 429, error: "ai_daily_limit_ip", message: `本 IP 今日 AI 调用已达上限（${limits.perIp} 次），请明天再来。` };
   }
   return { ok: true };
 }

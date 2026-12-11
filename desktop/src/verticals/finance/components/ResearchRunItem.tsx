@@ -32,7 +32,7 @@ export function ResearchRunItem({ run, onOpen, onDelete, deleting }: {
       {onDelete && (
         <button type="button" onClick={() => onDelete(run.run_id)}
           disabled={!deletable || deleting}
-          className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground/50 opacity-0 transition group-hover:opacity-100 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-30 focus-visible:opacity-100"
+          className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground opacity-0 transition group-hover:opacity-100 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-30 focus-visible:opacity-100"
           title={deletable ? "删除这次研究归档" : "该研究未确认结束,不能删"} aria-label="删除">
           {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
         </button>

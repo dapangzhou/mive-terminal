@@ -30,3 +30,23 @@ dist/
 
 # wrangler 本地缓存（账号信息 / 项目映射，不入库）
 .wrangler/
+
+# 2026-10-24 运维批:补丁会话残留与部署备份不入库
+*.bak.*
+*.bak-*
+desktop/dist.old*/
+backups/
+
+# 2026-10-27：两台定时任务生成的静态站输出（不入库；源在 us-market-radar/ 与 news-desk/）
+/radar/
+/global-news/
+
+# 2026-10-27：两个静态站生成器的运行产物与 macOS 元数据文件（源码已入库）
+/news-desk/archive/
+/news-desk/data/
+/news-desk/reports/
+/news-desk/logs/
+/us-market-radar/data/
+/us-market-radar/reports/
+/us-market-radar/logs/
+._*

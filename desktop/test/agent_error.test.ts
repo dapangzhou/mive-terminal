@@ -277,6 +277,16 @@ test("连接探针「有响应但没回填令牌」是可行动错误，原样�
   assert.doesNotMatch(friendlyAgentError(raw), /连接成功|重新连接/);
 });
 
+test("429 额度/限流不冒充 AI 未连接（2026-10-27 线上回归）", () => {
+  const quota = "本 IP 今日 AI 调用已达上限（100 次），请明天再来。";
+  assert.equal(friendlyAgentError(new ApiError(quota, 429, "ai_daily_limit_ip")), quota);
+  const provider = "模型 API 的调用频率或额度受限，请稍后再试。";
+  assert.equal(friendlyAgentError(new ApiError(provider, 429, "api_rate_limited")), provider);
+  const html = friendlyAgentError(new ApiError("<html><head><title>429 Too Many Requests</title></head><body>nginx</body></html>", 429, "bad_response"));
+  assert.match(html, /频繁|稍后/);
+  assert.doesNotMatch(html, /接入 AI|没有连接成功/);
+});
+
 test("远程访问链接失效 / 来源不对:按页面服务器的原话提示，不误报成 AI 没连上", () => {
   for (const raw of [
     new ApiError("访问链接无效或已失效:请用部署者发给你的完整链接重新打开页面。", 401, "access_required"),

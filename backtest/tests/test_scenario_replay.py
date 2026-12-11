@@ -260,6 +260,7 @@ class _Loader:
 def test_baostock_session_clash_is_retried_once(first, retried, monkeypatch, tmp_path):
     monkeypatch.setattr(S, "VibeLoader", _Loader)
     monkeypatch.setattr(S, "RETRY_SLEEP", 0)
+    monkeypatch.setattr(S, "_tx_closes", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("腾讯兜底不可用")))
     _Loader.made = 0
     _Loader.script = [first, None]
     ser, why, _ = S._closes("600519.SH", "2020-01-01", "2020-02-01", tmp_path)

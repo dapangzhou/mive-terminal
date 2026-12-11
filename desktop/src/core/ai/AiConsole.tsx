@@ -17,7 +17,7 @@ import { cn } from "../lib/cn";
 import { AiComposer, AiMessages } from "./AiMessages";
 import { useCurrentAiPage } from "./pageContext";
 import { type AiThread, directoryReadable, listThreads, newThreadId, removeThread, touchThread, whenLabel } from "./threads";
-import { type AiSend, useAiChat } from "./useAiChat";
+import { type AiSend, abortLiveTurn, useAiChat } from "./useAiChat";
 
 const MIN_H = 220;
 const MAX_H_RATIO = 0.8;
@@ -121,18 +121,21 @@ export function AiConsole({ open, onClose, send, configured, copy, renderReplyAc
     // 高度经 hRef 读，不放依赖 —— 放了会每帧重挂监听
   }, []);
 
-  const { abort } = chat;
+  // 收起面板只收起**视图**（2026-10-24）：在跑的这轮在后台继续、跑完落回这条对话，
+  // 下次打开接着显示。显式中止只在「停止」按钮 / 清空 / 删掉这条记录时发生。
   const close = useCallback(() => {
-    abort();
     onClose();
-  }, [abort, onClose]);
+  }, [onClose]);
 
+  // 开新对话也不打断旧的：上一条若还在跑，会继续在后台跑完并落回它自己的记录，
+  // 左侧目录里点回去就能看到（在跑的时候点回去会显示"等待回答"）。
   const startNew = () => {
-    abort();
     setThreadId(newThreadId()); // 还没说话就不进目录 —— 空条目没人想在列表里看到
   };
 
   const dropThread = (id: string) => {
+    // 删掉这条记录 = 显式放弃它：连在跑的这轮一起停（不留一个会"复活"的落盘）
+    abortLiveTurn(id);
     const left = removeThread(id);
     setThreads(left);
     // 删掉的正好是当前这条 ⇒ 落到最近的一条上，没有就开新的
@@ -152,7 +155,7 @@ export function AiConsole({ open, onClose, send, configured, copy, renderReplyAc
   return (
     <section
       style={{ height }}
-      className="ai-surface relative z-30 flex shrink-0 flex-col overflow-hidden rounded-t-2xl border-t border-primary/30"
+      className="ai-anim-panel-up ai-surface relative z-30 flex shrink-0 flex-col overflow-hidden rounded-t-2xl border-t border-primary/30"
     >
       {/* 拖拽把手 */}
       <div
@@ -210,7 +213,7 @@ export function AiConsole({ open, onClose, send, configured, copy, renderReplyAc
             <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
               {/* 目录读不出来（存储里的数据坏了）≠ 没聊过：别说「还没有记录」，之前的对话内容还在（第四轮审计 D3） */}
               {threads.length === 0 && (
-                <p className="px-1 py-2 text-[11px] leading-relaxed text-muted-foreground/60">
+                <p className="px-1 py-2 text-[11px] leading-relaxed text-muted-foreground">
                   {directoryReadable()
                     ? "还没有记录。聊过的对话会按时间排在这儿，随时点回去接着聊。"
                     : "聊天记录的目录暂时读不出来（浏览器里存的数据格式不对），之前的对话内容没有删。"}
@@ -226,13 +229,13 @@ export function AiConsole({ open, onClose, send, configured, copy, renderReplyAc
                 >
                   <button onClick={() => setThreadId(t.id)} className="min-w-0 flex-1 text-left">
                     <span className="block truncate">{t.title ? (displayText ? displayText(t.title) : t.title) : "（空对话）"}</span>
-                    <span className="block text-[10px] text-muted-foreground/60">{whenLabel(t.updatedAt)}</span>
+                    <span className="block text-[10px] text-muted-foreground">{whenLabel(t.updatedAt)}</span>
                   </button>
                   <button
                     onClick={() => dropThread(t.id)}
                     title="删掉这条记录"
                     aria-label="删掉这条记录"
-                    className="shrink-0 text-muted-foreground/40 opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                    className="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
                   >
                     <X className="h-3 w-3" />
                   </button>

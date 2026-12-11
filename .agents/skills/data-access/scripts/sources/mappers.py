@@ -312,10 +312,14 @@ def em_daily_dragon_tiger(result: dict, ctx: dict) -> dict:
     day = (result or {}).get("date") or today_str()
     if not stocks:
         return out([ev(ctx, "dragon_tiger_market_count", 0, "条", day, currency="n/a", note=(result or {}).get("note", ""))], status="partial", degraded="无龙虎榜数据(非交易日或盘后未更新)")
-    limit = max(1, int(ctx["args"].get("limit", 100)))
+    # 🔴 龙虎榜日榜默认必须逐条返回**当天全部记录**。以前默认 limit=100 会把中间榜单截掉，
+    #    页面再只展示净买 / 净卖两头时，用户看到的远少于当天真实榜单。limit 仍可显式传入供其他调用方使用；
+    #    None / 0 表示不截断（页面查询走这个默认）。
+    raw_limit = ctx["args"].get("limit")
+    limit = None if raw_limit in (None, "", 0, "0") else max(1, int(raw_limit))
     picked, note = stocks, None
-    if len(stocks) > limit:
-        # 逐条只留 limit 条时两头各留一半：净买入居前 + 净卖出居前（只留开头会把净卖出那头全丢掉）；净额没给的排不了序，不进逐条
+    if limit is not None and len(stocks) > limit:
+        # 显式限流时两头各留一半：净买入居前 + 净卖出居前；净额没给的排不了序，不进逐条
         known = sorted((s for s in stocks if s.get("net_buy_wan") is not None), key=lambda s: s["net_buy_wan"], reverse=True)
         head = limit // 2
         if len(known) > limit:

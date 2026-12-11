@@ -22,7 +22,7 @@ const rel = (p: string) => path.relative(SRC, p);
 /**
  * 前端的 Core / 垂类边界。
  *
- * 🔴 **2026-08-26 界面整套换成开源版 Vibe-Research 之后,前端的形状变了**:
+ * 🔴 **前端界面边界棘轮（Mive Terminal）**:
  *    整套 UI(外壳 / 导航 / 组件 / 页面)都在 `verticals/finance/` 里,
  *    Core 只剩 `src/` 顶层那几个文件(组装根 + 全局样式)。
  *    ⇒ 断言必须跟着改。旧版查的是 `src/core/` 与 `lib/nav.ts`,那两样**已经不存在**,
@@ -87,8 +87,10 @@ test("导航与路由双向对得上 —— 有导航没路由=点了白屏,有�
   assert.deepEqual(navTos.filter((t) => !reachable(t)), [], "有导航项没有对应路由(点了白屏)");
 
   // 反向:每条静态路由要么在导航里,要么是明示的旧地址兼容跳转。
+  // 例外:登录页与管理员后台的入口在顶栏身份标记旁,不占侧栏（/admin 只对管理员显示）。
+  const entryOnly = new Set(["/login", "/admin"]);
   const redirects = [...routerSrc.matchAll(/\{\s*path:\s*"([^"]+)"\s*,\s*element:\s*<(?:Navigate|Moved)\b/g)].map((m) => m[1]!);
-  const orphan = staticRoutes.filter((p) => p !== "/" && !navTos.includes(p) && !redirects.includes(p));
+  const orphan = staticRoutes.filter((p) => p !== "/" && !entryOnly.has(p) && !navTos.includes(p) && !redirects.includes(p));
   assert.deepEqual(orphan, [], "有路由不在导航里(永远点不到)");
   // 旧地址要跳到导航里还在的页面,不能跳到另一个旧地址或白屏
   const targets = [...routerSrc.matchAll(/element:\s*<(?:Navigate replace|Moved) to="([^"]+)"/g)].map((m) => m[1]!);
@@ -107,22 +109,26 @@ test("侧栏不含任何外链(2026-10-14 部署方要求:只留功能按钮)", 
   assert.doesNotMatch(layoutSrc, /联系作者/);
   // 页脚保留「收起 / 展开侧栏」这个功能按钮,以及侧栏顶部的产品名入口
   assert.match(layoutSrc, /aria-label=\{compact \? "展开侧栏" : "收起侧栏"\}/);
-  assert.match(layoutSrc, /to="\/" aria-label="Vibe Research 首页"/);
+  assert.match(layoutSrc, /to="\/" aria-label="Mive Terminal 首页"/);
   assert.doesNotMatch(layoutSrc, /APP_VERSION|· 本地工作台/);
 });
 
-test("首屏后端失败态给普通用户一键启动命令与重试入口", () => {
+test("首屏不挡渲染:后端失败态在首页内联给原因与重试入口,不让公开访客跑 scripts/start", () => {
   const mainSrc = fs.readFileSync(path.join(SRC, "main.tsx"), "utf8");
   const hintSrc = fs.readFileSync(path.join(SRC, "core", "startupHint.ts"), "utf8");
+  const homeSrc = fs.readFileSync(path.join(FINANCE, "components", "HomeDashboard.tsx"), "utf8");
   const viteSrc = fs.readFileSync(path.join(REPO, "desktop", "vite.config.ts"), "utf8");
-  // 文案按 hostname 分流(2026-10-16):本机才说 scripts/start,公开部署/LAN 说"联系部署方"——
-  // 文案本体在 core/startupHint.ts(那边有渲染测试),main.tsx 只负责调用它。
-  assert.match(mainSrc, /startupHint\(/);
+  // 2026-11-02 行为变更:首屏先渲染外壳,自选后台水合(hydrateWatchIfAdmin),失败不再整页 fatal,
+  // 改由首页内联显示原因 + 重试入口。断言随行为更新,并补棘轮:
+  assert.match(mainSrc, /hydrateWatchIfAdmin\(\)\.catch/, "自选只能后台水合,失败不挡整站");
+  assert.match(mainSrc, /createRoot\(root\)\.render/, "首屏立即渲染外壳");
+  assert.doesNotMatch(mainSrc, /scripts\/start/, "公开部署访客跑不了启动命令,入口文件不得指使他去跑");
+  assert.match(homeSrc, /自选台账没读出来/, "失败原因要在首页说出来");
+  assert.match(homeSrc, /去自选页重试/, "失败态给重试入口");
+  // 文案本体仍按 hostname 分流(本机才说 scripts/start)——模块保留,谁再用都不许说错
   assert.match(hintSrc, /macOS \/ Linux 请运行 scripts\/start/);
   assert.match(hintSrc, /Windows 请运行 scripts\\\\start\.cmd/);
   assert.match(hintSrc, /这是远端服务/);
-  assert.match(mainSrc, /retry\.textContent = "重新连接"/);
-  assert.match(mainSrc, /window\.location\.reload\(\)/);
   assert.match(viteSrc, /本机服务没有启动或已经关闭/);
   assert.doesNotMatch(viteSrc, /先执行 node orchestrator\/src\/api\.ts/);
 });
@@ -143,7 +149,7 @@ test("根路径是极简功能首页,首屏可直接与 Agent 交流", () => {
   assert.match(homeSrc, /<FinanceHomeAgent\s*\/>/);
   // M23 首屏改为聊天与快捷接入，状态在侧栏显示；不强制跳离首页。
   const featuresSrc = fs.readFileSync(path.join(FINANCE, "lib", "homeFeatures.ts"), "utf8");
-  assert.match(homeSrc, /<h1\b[^>]*>Vibe Research 研究工作台<\/h1>/);
+  assert.match(homeSrc, /<h1\b[^>]*>Mive Terminal 研究工作台<\/h1>/);
   // 公开部署:标签函数要拿到服务端默认来源(useServerAi)的结果,没配本机 AI 时不显示「未接入」
   assert.match(layoutSrc, /aiConnectionLabel\(aiRuntime, serverAi\)/);
   assert.doesNotMatch(layoutSrc, /<Navigate/);
@@ -210,7 +216,8 @@ test("首页 Agent 是可发送的真实对话区,不是装饰输入框", () => 
   // "还没读到 /product" 与"确定没配"分开，引导只在确定没配时弹（否则公开部署上打开首页会闪一下「请接入 AI」）
   assert.match(homeAgent, /const configured = aiReady\.ready/);
   assert.match(homeAgent, /aiReady\.blocked[\s\S]*<QuickAiConnect/);
-  assert.match(homeAgent, /useAiChat\("home-agent",\s*sendTurn\)/);
+  assert.match(homeAgent, /"home-agent"/);
+  assert.match(homeAgent, /useAiChat\((?:"home-agent"|threadId),\s*sendTurn\)/);
   assert.match(homeAgent, /<AiMessages[\s\S]*<AiComposer/);
   assert.match(homeAgent, /onPick=\{\(text\) => \{ setDraft\(text\);/,
     "首页任务模板应先填入输入框，不能点击后立刻冒充已执行");
@@ -218,8 +225,8 @@ test("首页 Agent 是可发送的真实对话区,不是装饰输入框", () => 
     "预填任务必须允许用户把‘这家公司 / 这个行业’改成真实名称");
   assert.match(homeAgent, /onSend=\{\(text\) => void chat\.submit\(text\)\}/);
   assert.match(homeAgent, /onClick=\{chat\.clear\}/);
-  assert.match(dockSrc, /backend\.chat\(message, session, signal\)/,
-    "首页 submit 必须最终接到真实后端对话接口");
+  assert.match(dockSrc, /backend\.chatStream\([\s\S]*?message,[\s\S]*?session,[\s\S]*?signal/,
+    "首页 submit 必须最终接到真实后端对话接口（2026-11-14 起为流式 chatStream）");
   assert.match(dockSrc, /FinanceAiConsole[\s\S]*configured=\{aiReady\.ready\}/);
   assert.match(dockSrc, /FinanceAiDock[\s\S]*configured=\{aiReady\.ready\}/);
   // 头上那句"用谁的 AI"必须与判据同源：ready 为假（本机配置读不懂 / 不让读存储）时不许写"用服务器提供的 AI"
@@ -254,7 +261,7 @@ test("全局 AI 来源在品牌区、对话面板与模型页三处口径一致�
   assert.match(settingsSrc, /一、连接 AI/);
   assert.match(settingsSrc, /二、接入后能做什么/);
   assert.match(settingsSrc, /等待连接 AI/, "未配置时不能冒充已经选中了某个运行时");
-  assert.match(settingsSrc, /本地 API 已连接/);
+  assert.match(settingsSrc, /后台 API 已连接/);
   assert.match(settingsSrc, /WorkBuddy \/ CodeBuddy/);
   assert.match(settingsSrc, /@tencent-ai\/codebuddy-code/);
   assert.doesNotMatch(settingsSrc, /适配器尚未完成|目前只接通 Codex 与 Claude Code/);
@@ -274,10 +281,10 @@ test("产品能力与密钥文案不许超过代码实际做到的范围", () =>
     `快速复盘段不许承诺实际没有执行的工具或校验:${quickReview}`);
 
   const runtimeBlock = settingsSrc.slice(settingsSrc.indexOf("const runtimeState"), settingsSrc.indexOf("return (", settingsSrc.indexOf("const runtimeState")));
-  assert.match(runtimeBlock, /info\s*\?\s*\{\s*label:\s*"本地 API 已连接"/);
-  assert.match(runtimeBlock, /err\s*\?\s*\{\s*label:\s*"本地 API 未连接"/);
-  assert.ok(!/label:\s*"(?!本地 API )[^"\n]*已连接"/.test(runtimeBlock),
-    `运行状态只能证明本地 API 连通:${runtimeBlock}`);
+  assert.match(runtimeBlock, /info\s*\?\s*\{\s*label:\s*"后台 API 已连接"/);
+  assert.match(runtimeBlock, /err\s*\?\s*\{\s*label:\s*"后台 API 未连接"/);
+  assert.ok(!/label:\s*"(?!后台 API )[^"\n]*已连接"/.test(runtimeBlock),
+    `运行状态只能证明后台 API 连通:${runtimeBlock}`);
 
   const zhSecurity = readme.slice(readme.indexOf("## 安全与隐私"), readme.indexOf("## 开发与测试"));
   const enSecurity = english.slice(english.indexOf("## Security and privacy"), english.indexOf("## Development and tests"));
@@ -320,4 +327,31 @@ test("v2 界面不再有产品专用的 Codex 登录与旧 Responses 引擎文�
   assert.match(settingsSrc, /\["cli-codex", "cli-claude", "cli-codebuddy"\]\.includes\(selectedProvider\)/,
     "Codex 是本机订阅 Agent 之一，接入后的说明要与另外两家一致");
   assert.match(settingsSrc, /npm install -g @openai\/codex/);
+});
+
+test("前端、后端与静态件零原作者及旧品牌标识残留（Mive Terminal 全域棘轮）", () => {
+  // 精准匹配原作者账号/链接与旧公开品牌拼写；保留仓库根 LICENSE 与系统内部小写路径名(如 /opt/vibe-research)。
+  const RE = /simonlin1212|john-walks-slow|联系作者|Vibe Research|Vibe-Research|VIBE RESEARCH|Vibe-Trading-Simon|dapangzhou|VibeResearch\//;
+  const walkAll = (dir: string): string[] =>
+    fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = path.join(dir, e.name);
+      return e.isDirectory() ? walkAll(p) : [p];
+    }) : [];
+  const hits: string[] = [];
+  for (const dir of [
+    SRC,
+    path.join(REPO, "desktop", "public"),
+    path.join(REPO, "desktop", "dist"),
+    path.join(REPO, "orchestrator", "src"),
+  ]) {
+    for (const f of walkAll(dir)) {
+      if (!/\.(tsx?|jsx?|html?|css|json|md|webmanifest|txt|xml)$/.test(f)) continue;
+      if (f.includes(".bak")) continue;
+      if (RE.test(fs.readFileSync(f, "utf8"))) hits.push(path.relative(REPO, f));
+    }
+  }
+  if (RE.test(fs.readFileSync(path.join(REPO, "desktop", "index.html"), "utf8"))) {
+    hits.push("desktop/index.html");
+  }
+  assert.deepEqual(hits, [], `原作者或旧品牌标识残留:\n  ${hits.join("\n  ")}`);
 });

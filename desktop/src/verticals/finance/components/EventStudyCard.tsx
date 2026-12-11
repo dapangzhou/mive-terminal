@@ -213,7 +213,7 @@ export function EventStudyCard({ symbol, onData }: { symbol: string; onData: (d:
   return (
     <GlassCard className="mb-4">
       <div className="mb-1 flex flex-wrap items-center gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold"><CalendarSearch className="h-4 w-4 text-primary" /> 事件回看</h3>
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold"><CalendarSearch className="h-4 w-4 text-primary" /> 事件回看</h2>
         <span className="text-xs text-muted-foreground">这只股票过去每次{market === "CN" ? "事件" : "发业绩"}前后，相对{bench}多涨或少涨了多少</span>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">

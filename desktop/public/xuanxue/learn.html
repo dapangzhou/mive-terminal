@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学易 · 每日一卦 · 六十四卦方图</title>
+<meta name="description" content="《周易》学习模式：每日一卦、六十四卦方图、十二消息卦与自测小测。文本为通行本（公有领域），白话自撰。">
+<style>
+:root{--paper:#f7f2e7;--panel:#fffdf7;--panel2:#fbf6ea;--ink:#241f1a;--ink2:#5f5749;--ink3:#8b8172;
+  --line:#e3d8c2;--red:#b3341f;--green:#1a7a5c;--gold:#a9812f}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);
+  background:radial-gradient(1200px 600px at 10% -10%,#fffdf6,rgba(255,253,246,0) 60%),radial-gradient(900px 500px at 100% 0%,#f3ead8,rgba(243,216,216,0) 55%),var(--paper);
+  min-height:100vh}
+.wrap{max-width:1000px;margin:0 auto;padding:22px 16px 80px}
+h1,h2,h3,.serif{font-family:"Songti SC","SimSun","Noto Serif SC",serif}
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:4px 0 14px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.logo{width:48px;height:48px;border-radius:13px;background:var(--red);display:grid;place-items:center;color:#fff;font-size:22px}
+.h-main{flex:1;min-width:160px}
+h1{font-size:23px;letter-spacing:4px;font-weight:600}
+.h-sub{font-size:12px;color:var(--ink3);letter-spacing:2px;margin-top:4px}
+.nav a{font-size:12px;color:var(--ink2);text-decoration:none;border-bottom:1px solid var(--line);padding-bottom:2px;margin-right:10px}
+.nav a:hover{color:var(--red)}
+.sec-h{display:flex;align-items:baseline;gap:9px;margin:22px 0 11px 2px;flex-wrap:wrap}
+.sec-h .no{width:22px;height:22px;border-radius:4px;background:var(--red);color:#fff;font-size:12px;display:grid;place-items:center;font-family:"Songti SC",serif;flex:none}
+.sec-h h2{font-size:17px;letter-spacing:3px}
+.sec-h .tip{font-size:12px;color:var(--ink3)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 10px 30px -18px rgba(90,70,40,.45)}
+.big-gua{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.big-sym{font-size:56px;line-height:1;font-family:"Songti SC",serif}
+.g-name{font-size:22px;font-family:"Songti SC",serif;letter-spacing:2px}
+.g-meta{font-size:12px;color:var(--ink3);margin-top:3px}
+.txt{font-size:13px;line-height:1.9;margin-top:8px}
+.txt .lbl{color:var(--red);font-size:11px;letter-spacing:2px;font-weight:600;margin-right:6px}
+.vern{font-size:12.5px;color:var(--ink2);line-height:1.8;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;font-weight:500;font-size:11px;color:var(--ink3);padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px;border-bottom:1px solid #f0e9da;vertical-align:top;line-height:1.7}
+.arc{overflow-x:auto}
+.grid{display:grid;grid-template-columns:34px repeat(8,1fr);gap:3px}
+.grid .gh{font-size:11px;color:var(--ink3);display:grid;place-items:center;font-family:"Songti SC",serif}
+.cell{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:5px 2px;text-align:center;cursor:pointer;min-height:52px}
+.cell:hover{border-color:var(--red);background:#fff}
+.cell .cs{font-size:17px;line-height:1.1;font-family:"Songti SC",serif}
+.cell .cn{font-size:11px;color:var(--ink2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell.on{background:var(--red);border-color:var(--red)}
+.cell.on .cn,.cell.on .cs{color:#fff}
+.xx{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px}
+.xxi{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 4px;text-align:center;cursor:pointer}
+.xxi .s{font-size:20px;font-family:"Songti SC",serif}
+.xxi .n{font-size:11.5px;margin-top:2px}
+.xxi .m{font-size:11px;color:var(--ink3)}
+.quiz-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+button{font:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--red);background:var(--red);color:#fff;padding:8px 18px;font-size:13px;letter-spacing:1px}
+button.ghost{background:transparent;color:var(--red)}
+button:disabled{opacity:.5;cursor:default}
+.qtext{font-size:14px;line-height:1.8;font-family:"Songti SC",serif;margin:8px 0 12px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.opt{background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:10px;font-size:13px;text-align:left}
+.opt:hover{border-color:var(--red)}
+.opt.right{background:rgba(26,122,92,.12);border-color:var(--green)}
+.opt.wrong{background:rgba(179,52,31,.1);border-color:var(--red)}
+.score{font-size:12.5px;color:var(--ink2)}
+.case{border-left:3px solid var(--red);padding:6px 10px;margin:10px 0;background:rgba(179,52,31,.04);border-radius:0 8px 8px 0}
+.cs-src{font-size:11px;color:var(--ink3)}
+.co{font-size:12.5px;line-height:1.8;margin:4px 0;font-family:"Songti SC",serif}
+.cv{font-size:12px;color:var(--ink2);line-height:1.7}
+.note{background:rgba(179,52,31,.045);border:1px solid rgba(179,52,31,.18);border-radius:10px;padding:12px 15px;font-size:12px;line-height:1.85;color:#7a3125;margin-top:14px}
+footer{text-align:center;font-size:11.5px;color:var(--ink3);letter-spacing:1px;margin-top:26px;line-height:2}
+.muted{color:var(--ink3)}
+#detail{display:none}
+@media(max-width:520px){
+  .grid{grid-template-columns:26px repeat(8,1fr);gap:2px}
+  .cell{min-height:44px;padding:3px 1px}
+  .cell .cs{font-size:14px}
+  .cell .cn{font-size:11px}
+  .opts{grid-template-columns:1fr}
+  h1{font-size:20px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">易</div>
+    <div class="h-main"><h1>学易</h1><div class="h-sub">每日一卦 · 六十四卦方图 · 消息卦 · 小测</div></div>
+    <nav class="nav"><a href="index.html">← 卜卦选股</a><a href="ledger.html">台账</a><a href="weekly.html">周报</a></nav>
+  </header>
+
+  <div class="sec-h"><span class="no">日</span><h2>每日一卦</h2><span class="tip" id="todayDate"></span></div>
+  <div class="card" id="todayCard"><div class="muted">载入中…</div></div>
+
+  <div class="sec-h"><span class="no">图</span><h2>六十四卦方图</h2><span class="tip">行=上卦 · 列=下卦 · 点任意卦看详解</span></div>
+  <div class="card"><div class="grid" id="grid"></div></div>
+
+  <div class="sec-h"><span class="no">气</span><h2>十二消息卦</h2><span class="tip">一年阴阳消长 · 当前月建见主页天时卡</span></div>
+  <div class="card"><div class="xx" id="xiaoxi"></div></div>
+
+  <div class="sec-h"><span class="no">测</span><h2>自测小测</h2><span class="tip">题目由卦库随机生成，答案以通行本为准</span></div>
+  <div class="card" id="quizCard">
+    <div class="quiz-row"><button id="quizStart">开始十题</button><span class="score" id="quizScore"></span></div>
+    <div id="quizBody"></div>
+  </div>
+
+  <div id="detail">
+    <div class="sec-h"><span class="no">解</span><h2 id="dTitle"></h2><span class="tip"><a href="javascript:closeDetail()" style="color:var(--red)">收起 ×</a></span></div>
+    <div class="card" id="dBody"></div>
+  </div>
+
+  <div class="note">
+    <b>说明：</b>经文与十翼取《周易》通行本（公有领域）；白话为自撰释义，非引用。学易是文化学习工具——
+    本项目回测已证明<b>起卦评分对未来收益没有预测力</b>，卦象的价值在义理与决策反思，不在占验。不构成投资建议。
+  </div>
+
+  <footer>学易 · 卜卦选股知识层<br><span style="opacity:.7">观其象而玩其辞，动则观其变而玩其占</span></footer>
+</div>
+
+<script>
+const esc = s => String(s == null ? '' : s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+let KB = null;
+const BAGUA_NAMES = ['乾', '兑', '离', '震', '巽', '坎', '艮', '坤'];
+const BAGUA_BIN = { '乾': '111', '兑': '110', '离': '101', '震': '100', '巽': '011', '坎': '010', '艮': '001', '坤': '000' };
+
+/* 每日一卦：公历日距 epoch 天数确定性映射（同一天全球一致，无需历法表） */
+function dailyGuaId(dateStr) {
+  const days = Math.floor(Date.parse(dateStr + 'T00:00:00Z') / 86400000);
+  return ((days % 64) + 64) % 64 + 1;
+}
+function guaById(id) { return Object.values(KB.gua).find(g => g.id === id); }
+function guaByKey(key) { return Object.values(KB.gua).find(g => g.key === key); }
+
+function guaFullHtml(g) {
+  const lines = g.lines.filter(l => l.pos <= 6).map(l => {
+    const t = l.tags || {};
+    const tags = [t.dangWei ? '当位' : '失位', t.zhong ? '中' : '', t.zhongZheng ? '中正' : '', t.youYing ? `应${t.yingPos}` : '无应', t.chengGang ? '乘刚' : '', t.cheng ? '承阳' : ''].filter(Boolean).join(' · ');
+    return `<tr><td style="white-space:nowrap">${esc(l.name)}</td><td class="serif">「${esc(l.text)}」</td><td class="muted" style="font-size:12px">${esc(l.vernacular || '')}</td><td style="font-size:11px;color:var(--ink3);white-space:nowrap">${tags}</td>${l.xiaoxiang ? `<td class="muted" style="font-size:11.5px">「${esc(l.xiaoxiang)}」</td>` : '<td></td>'}</tr>`;
+  }).join('');
+  const extra = g.lines.filter(l => l.pos === 7).map(l => `<div class="txt"><span class="lbl">${esc(l.name)}</span>「${esc(l.text)}」<div class="vern">${esc(l.vernacular || '')}${l.xiaoxiang ? `　小象：「${esc(l.xiaoxiang)}」` : ''}</div></div>`).join('');
+  const cases = (KB.cases || []).filter(c => (c.hexagram || '').includes(g.name));
+  const caseHtml = cases.map(c => `<div class="case"><div class="cs-src">「${esc(c.source)}」${esc(c.hexagram)}${c.year ? ' · ' + esc(c.year) : ''}</div><div class="co">${esc(c.original)}</div><div class="cv">${esc(c.vernacular)}</div></div>`).join('');
+  return `
+    <div class="big-gua">
+      <div class="big-sym">${esc(g.symbol)}</div>
+      <div style="flex:1;min-width:200px">
+        <div class="g-name">第 ${g.id} 卦 · ${esc(g.name)}</div>
+        <div class="g-meta">上${esc(g.combination[1])} 下${esc(g.combination[0])} ｜ ${esc((g.key || '').split('').map((b, i) => (i === 0 ? '初' : i === 5 ? '上' : '') + (b === '1' ? '九' : '六')).join(' '))}</div>
+        <div class="txt"><span class="lbl">卦辞</span>「${esc(g.guaci.text)}」</div>
+        ${g.guaci.vernacular ? `<div class="vern">白话（自撰）：${esc(g.guaci.vernacular)}</div>` : ''}
+        ${g.tuan ? `<div class="txt"><span class="lbl">彖传</span>「${esc(g.tuan)}」</div>` : ''}
+        ${g.daxiang ? `<div class="txt"><span class="lbl">大象</span>「${esc(g.daxiang)}」</div>` : ''}
+      </div>
+    </div>
+    <div class="arc" style="margin-top:12px"><table>
+      <thead><tr><th>爻</th><th>爻辞</th><th>白话（自撰）</th><th>爻位</th><th>小象</th></tr></thead>
+      <tbody>${lines}</tbody>
+    </table></div>
+    ${extra}
+    ${g.wenyan ? `<div class="txt" style="margin-top:10px"><span class="lbl">文言</span><div class="vern" style="white-space:pre-line">${esc(g.wenyan)}</div></div>` : ''}
+    ${caseHtml ? `<div class="txt" style="margin-top:12px"><span class="lbl">历史卦例</span></div>${caseHtml}` : ''}`;
+}
+
+function renderToday() {
+  const now = new Date();
+  const ds = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  document.getElementById('todayDate').textContent = ds;
+  const g = guaById(dailyGuaId(ds));
+  if (!g) return;
+  document.getElementById('todayCard').innerHTML = guaFullHtml(g);
+}
+
+function renderGrid() {
+  const el = document.getElementById('grid');
+  let h = '<div class="gh"></div>' + BAGUA_NAMES.map(n => `<div class="gh">${n}</div>`).join('');
+  for (const up of BAGUA_NAMES) {
+    h += `<div class="gh">${up}</div>`;
+    for (const lo of BAGUA_NAMES) {
+      const key = BAGUA_BIN[lo] + BAGUA_BIN[up];
+      const g = guaByKey(key);
+      h += `<div class="cell" data-key="${key}" title="${g ? g.name : ''}"><div class="cs">${g ? esc(g.symbol) : '？'}</div><div class="cn">${g ? esc(g.name) : key}</div></div>`;
+    }
+  }
+  el.innerHTML = h;
+  el.querySelectorAll('.cell').forEach(c => {
+    c.onclick = () => {
+      const g = guaByKey(c.dataset.key);
+      if (!g) return;
+      el.querySelectorAll('.cell').forEach(x => x.classList.remove('on'));
+      c.classList.add('on');
+      openDetail(g);
+    };
+  });
+}
+
+function renderXiaoxi() {
+  document.getElementById('xiaoxi').innerHTML = KB.xiaoxi.map(x => {
+    const g = guaByKey(x.key);
+    return `<div class="xxi" data-key="${x.key}" title="${esc(x.note)}"><div class="s">${g ? esc(g.symbol) : ''}</div><div class="n">${esc(x.name)}</div><div class="m">${esc(x.month)}月 · ${x.yangCount}阳</div></div>`;
+  }).join('');
+  document.querySelectorAll('.xxi').forEach(c => {
+    c.onclick = () => { const g = guaByKey(c.dataset.key); if (g) openDetail(g); };
+  });
+}
+
+function openDetail(g) {
+  document.getElementById('dTitle').textContent = `第 ${g.id} 卦 · ${g.name}`;
+  document.getElementById('dBody').innerHTML = guaFullHtml(g);
+  const d = document.getElementById('detail');
+  d.style.display = '';
+  d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function closeDetail() { document.getElementById('detail').style.display = 'none'; }
+
+/* ---------- 小测 ---------- */
+let quiz = null;
+function makeQuestions() {
+  const gs = Object.values(KB.gua);
+  const rnd = a => a[Math.floor(Math.random() * a.length)];
+  const qs = [];
+  const pool = gs.slice();
+  /* 题型1：大象→卦名 */
+  while (qs.length < 4 && pool.length) {
+    const g = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    if (!g.daxiang) continue;
+    const wrong = gs.filter(x => x.id !== g.id && x.daxiang).sort(() => Math.random() - 0.5).slice(0, 3).map(x => x.name);
+    qs.push({ q: `「${g.daxiang}」是哪一卦的大象传？`, opts: shuffle([g.name, ...wrong]), ans: g.name });
+  }
+  /* 题型2：卦辞→卦名 */
+  while (qs.length < 7 && pool.length) {
+    const g = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    const wrong = gs.filter(x => x.id !== g.id).sort(() => Math.random() - 0.5).slice(0, 3).map(x => x.name);
+    qs.push({ q: `卦辞「${g.guaci.text}」是哪一卦？`, opts: shuffle([g.name, ...wrong]), ans: g.name });
+  }
+  /* 题型3：消息卦月份 */
+  const xx = KB.xiaoxi.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+  for (const x of xx) {
+    const wrong = KB.xiaoxi.filter(y => y.month !== x.month).sort(() => Math.random() - 0.5).slice(0, 3).map(y => y.month + '月');
+    qs.push({ q: `${x.name}卦（${x.note.slice(0, 10)}…）对应哪个月建？`, opts: shuffle([x.month + '月', ...wrong]), ans: x.month + '月' });
+  }
+  return qs.slice(0, 10);
+}
+function shuffle(a) { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; }
+function startQuiz() {
+  quiz = { qs: makeQuestions(), i: 0, right: 0, done: false };
+  document.getElementById('quizStart').disabled = true;
+  renderQuiz();
+}
+function renderQuiz() {
+  const body = document.getElementById('quizBody');
+  if (!quiz) return;
+  if (quiz.i >= quiz.qs.length) {
+    const prev = JSON.parse(localStorage.getItem('xx_quiz_best') || '0');
+    if (quiz.right > prev) localStorage.setItem('xx_quiz_best', String(quiz.right));
+    document.getElementById('quizScore').innerHTML = `本轮 <b>${quiz.right}/${quiz.qs.length}</b> · 历史最好 ${Math.max(prev, quiz.right)}/10`;
+    body.innerHTML = `<div class="qtext">完成！答对 ${quiz.right} 题。${quiz.right >= 8 ? '「善为易者不占」——继续精进。' : quiz.right >= 5 ? '已入门径，可回方图温习错卦。' : '从每日一卦读起，卦辞大象先熟。'}</div>`;
+    document.getElementById('quizStart').disabled = false;
+    document.getElementById('quizStart').textContent = '再来十题';
+    return;
+  }
+  const q = quiz.qs[quiz.i];
+  body.innerHTML = `<div class="score">第 ${quiz.i + 1} / ${quiz.qs.length} 题</div><div class="qtext">${esc(q.q)}</div>
+    <div class="opts">${q.opts.map(o => `<button class="opt" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+  body.querySelectorAll('.opt').forEach(b => {
+    b.onclick = () => {
+      const pick = b.dataset.o;
+      body.querySelectorAll('.opt').forEach(x => {
+        x.disabled = true;
+        if (x.dataset.o === q.ans) x.classList.add('right');
+        else if (x === b) x.classList.add('wrong');
+      });
+      if (pick === q.ans) quiz.right++;
+      setTimeout(() => { quiz.i++; renderQuiz(); }, 700);
+    };
+  });
+}
+
+/* ---------- 启动 ---------- */
+fetch('yijing_kb.json').then(r => r.json()).then(kb => {
+  KB = kb;
+  renderToday();
+  renderGrid();
+  renderXiaoxi();
+  document.getElementById('quizStart').onclick = startQuiz;
+  const best = localStorage.getItem('xx_quiz_best');
+  if (best) document.getElementById('quizScore').textContent = `历史最好 ${best}/10`;
+}).catch(e => {
+  document.getElementById('todayCard').innerHTML = `<div class="muted">知识库载入失败：${esc(e.message)}（需与 yijing_kb.json 同目录部署）</div>`;
+});
+</script>
+</body>
+</html>

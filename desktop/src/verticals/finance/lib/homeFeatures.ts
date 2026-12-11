@@ -6,6 +6,9 @@ export const HOME_FEATURE_GROUPS = [
   { title: "每日复盘", detail: "收盘后回头看今天", features: [
     { to: "/daily-review", title: "每日复盘", detail: "盘面表现、资金、连板与涨停分档" },
   ] },
+  { title: "收盘复盘", detail: "查阅已生成的收盘简报", features: [
+    { to: "/close-review", title: "收盘复盘", detail: "查阅收盘复盘报告与历史记录" },
+  ] },
   { title: "产业资讯", detail: "产业正在发生什么", features: [
     { to: "/intel", title: "资讯雷达", detail: "聚合新闻、公告与事件线索" },
     { to: "/signals", title: "产业信号", detail: "跟踪上下游的变化线索" },

@@ -46,7 +46,7 @@ export function PositionImport({ onFill, existingCodes }: { onFill: (values: Pos
   };
 
   return <GlassCard className="mb-4">
-    <h3 className="text-sm font-semibold">截图／表格导入</h3>
+    <h2 className="text-sm font-semibold">截图／表格导入</h2>
     <p className="mt-1 text-xs text-muted-foreground">沿用已连接的 AI。文件内容会交给所选模型转写，仅生成草稿；不会自动写入或覆盖持仓。转写结束即清理本次暂存件，核对请使用原文件。</p>
     <div className="mt-3 flex flex-wrap items-center gap-3">
       <label className="min-w-0 flex-1 text-xs">选择截图或文本表格

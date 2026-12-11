@@ -75,7 +75,7 @@ test("API 档预设与 providers/ 模板一致：预填地址相同、模板的�
   const dir = fileURLToPath(new URL("../../providers/", import.meta.url));
   const templated = API_MODELS.filter((m) => fs.existsSync(path.join(dir, `${m.provider}.json`)));
   const providers = [...new Set(templated.map((m) => m.provider))].sort();
-  assert.deepEqual(providers, ["deepseek", "glm", "kimi", "mimo", "openai-api", "qwen"], "有模板的厂商少了一家:路径或清单不对");
+  assert.deepEqual(providers, ["deepseek", "glm", "kimi", "mimo", "openai-api", "opencode-go", "qwen"], "有模板的厂商少了一家:路径或清单不对");
   for (const pv of providers) {
     const tpl = JSON.parse(fs.readFileSync(path.join(dir, `${pv}.json`), "utf8")) as { base_url: string; default_model: string };
     assert.equal(PROVIDER_BASE[pv], tpl.base_url, `${pv} 的预填地址和模板不一致`);

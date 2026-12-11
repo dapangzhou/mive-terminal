@@ -177,13 +177,37 @@ export const GAP_REASON_CODES = ["source_failed", "source_partial", "upstream_no
 export const reportSections = (): readonly string[] => currentPlugin().reportSections;
 
 /**
+ * 私人部署开关:关闭产品级垂类产出边界。
+ * 默认开启（红线生效）；只有显式 VRA_AI_REDLINE=off / 0 / false / disabled 才关闭。
+ * 关闭后会同时停止确定性 gate 和提示词里的相关限制，但不放松证据、数字出处和取数纪律。
+ */
+export function aiRedlineDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = String(env.VRA_AI_REDLINE ?? "").trim().toLowerCase();
+  return v === "off" || v === "0" || v === "false" || v === "disabled";
+}
+
+/**
+ * 私人部署开关(2026-11-14):关闭**无工具问答**的思考模式。
+ * 思考型模型(DeepSeek 系默认开思考)在长上下文上先"想"几十秒才吐正文:
+ * 实测同一端点长上下文首正文 7.2s→4.3s、站点级 11.5s→3.5s。
+ * 只作用于 direct / light 两条就着给定上下文作答的路(报告面板 / 卜卦 / 页面分析);
+ * 🔴 带工具的 Agent 与研究阶段保持思考:实测关思考后模型会采信与日历常识矛盾的垃圾帖,
+ * 来源甄别与多源对证需要推理,速度让位于正确性。
+ * 默认开启(与上游行为一致);只有显式 VRA_AI_THINKING=off / 0 / false / disabled 才关闭。
+ */
+export function aiThinkingDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = String(env.VRA_AI_THINKING ?? "").trim().toLowerCase();
+  return v === "off" || v === "0" || v === "false" || v === "disabled";
+}
+
+/**
  * 合规 gate 的规则**全部来自插件**(`Plugin.gate`)—— Core 不认识任何一个词。
  * 🔴 这里刻意**不给兜底空表**:没注册插件时 `currentPlugin()` 直接抛。
  *    "拿不到规则就当没有规则"等于红线静默失效,而那种失效在产出上看不出来。
  */
-export const gatePatterns = (): string[] => [...currentPlugin().gate.patterns];
-export const gateRegexps = (): { name: string; re: RegExp }[] => currentPlugin().gate.regexps.map((r) => ({ name: r.name, re: r.re }));
-export const gateExemptLines = (): string[] => [...currentPlugin().gate.exemptLines];
+export const gatePatterns = (): string[] => aiRedlineDisabled() ? [] : [...currentPlugin().gate.patterns];
+export const gateRegexps = (): { name: string; re: RegExp }[] => aiRedlineDisabled() ? [] : currentPlugin().gate.regexps.map((r) => ({ name: r.name, re: r.re }));
+export const gateExemptLines = (): string[] => aiRedlineDisabled() ? [] : [...currentPlugin().gate.exemptLines];
 /** 硬测试注入报告、必须被 gate 拦住的一行 */
 export const gateProbeLine = (): string => currentPlugin().gate.probeLine;
 /**
@@ -191,6 +215,7 @@ export const gateProbeLine = (): string => currentPlugin().gate.probeLine;
  * (免责声明里提到它们、评级分布统计里提到它们,都是合法内容)。
  */
 export const gateStagePatterns = (): string[] => {
+  if (aiRedlineDisabled()) return [];
   const g = currentPlugin().gate;
   return g.patterns.filter((p) => !g.mentionableInStage.includes(p));
 };
@@ -334,7 +359,8 @@ function pickEnv(keys: string[], extra: Record<string, string>, source: NodeJS.P
   }
   return { ...env, ...extra };
 }
-export const fetchEnv = (extra: Record<string, string> = {}, source: NodeJS.ProcessEnv = process.env) => pickEnv(FETCH_ENV_KEYS, extra, source);
+export const fetchEnv = (extra: Record<string, string> = {}, source: NodeJS.ProcessEnv = process.env) =>
+  pickEnv(FETCH_ENV_KEYS, { PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1", ...extra }, source);
 /** 需要在日志中脱敏的密钥值(模型 API 的 key;本机订阅 Agent 没有) */
 export function secretsFor(cfg: Pick<RunConfig, "api">, env: NodeJS.ProcessEnv = process.env): string[] {
   const key = cfg.api ? env[cfg.api.envKey] : undefined;

@@ -1,6 +1,6 @@
 <p align="center"><b>简体中文</b> | <a href="README_en.md">English</a></p>
 
-<h1 align="center">Vibe Research</h1>
+<h1 align="center">Mive Terminal</h1>
 
 <p align="center">
   <b>A 股、美股、港股的投研工作台</b><br>
@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-yellow"></a>
-  <a href="CHANGELOG.md"><img alt="源码版本 v2.2.1" src="https://img.shields.io/badge/source-v2.2.1-F35D2B"></a>
+  <a href="CHANGELOG.md"><img alt="源码版本 v2.2.7" src="https://img.shields.io/badge/source-v2.2.7-F35D2B"></a>
   <img alt="市场：A 股、美股、港股" src="https://img.shields.io/badge/markets-CN%20%7C%20US%20%7C%20HK-0b7285">
   <img alt="183 个数据端点" src="https://img.shields.io/badge/data-183%20endpoints-2f9e44">
   <img alt="AI：Claude Code、Codex、WorkBuddy 或模型 API" src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20WorkBuddy%20%7C%20API-black">
@@ -29,9 +29,9 @@
   <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-Vibe Research 是一个 A 股、美股、港股的投研工作台。打开先看指数、自选和持仓盈亏，再复盘盘面、追资讯、研究产业和公司、验证想法，都在同一个页面里完成；研究记录和资料都保存在自己的电脑上。
+Mive Terminal 是一个 A 股、美股、港股的投研工作台。打开先看指数、自选和持仓盈亏，再复盘盘面、追资讯、研究产业和公司、验证想法，都在同一个页面里完成；研究记录和资料都保存在自己的电脑上。
 
-- **8 个一级栏目**：首页、每日复盘、产业资讯、产业研究、研究工具、我的股票、资料库、接入 AI。首页最上面是大盘与全球指数，接着是自选和持仓（含持仓盈亏、当日盈亏，开盘时价格自动刷新），再往下才是对话。有几个页面的栏目收成二级，比如「研究工具」下面是个股深挖、多空辩论、回测、候选池；「产业研究」下面直接列出各个板块。
+- **9 个一级栏目**：首页、每日复盘、收盘复盘、产业资讯、产业研究、研究工具、我的股票、资料库、接入 AI。首页最上面是大盘与全球指数，接着是自选和持仓（含持仓盈亏、当日盈亏，开盘时价格自动刷新），再往下才是对话。有几个页面的栏目收成二级，比如「研究工具」下面是个股深挖、多空辩论、回测、候选池；「产业研究」下面直接列出各个板块。
 - **183 个数据端点**（36 层），覆盖 A 股、美股、港股：行情、K 线、逐笔、财务、一致预期、公告、研报、资金、南向资金与 AH 溢价、十大股东、主营构成、港美股公司资料、派息与业绩发布日、期权、指数成分与估值、期货与大宗、业绩预告 / 调研 / 增减持 / 回购 / 质押 / 龙虎榜 / 限售解禁、可转债、SEC / FINRA / CBOE、新闻、宏观、产业温度计、招聘等。
 - **六阶段个股研究（A 股、港股、美股）**：公司画像 → 财务 → 盈利预期 → 估值 → 风险 → 报告。原始数据保留来源，派生数字保留计算过程。
 - **研报库**：导入 PDF、Word 等资料，检索、提问，回答里的引用能回查原文。
@@ -81,7 +81,7 @@ Vibe Research 是一个 A 股、美股、港股的投研工作台。打开先看
 
 ## 功能
 
-左侧共 8 个一级栏目，有几个页面的收成二级（点一级栏目旁的箭头展开；侧栏收成图标时，点图标在旁边弹出二级）：
+左侧共 9 个一级栏目，有几个页面的收成二级（点一级栏目旁的箭头展开；侧栏收成图标时，点图标在旁边弹出二级）：
 
 <table>
 <thead>
@@ -90,6 +90,7 @@ Vibe Research 是一个 A 股、美股、港股的投研工作台。打开先看
 <tbody>
 <tr><td nowrap>首页</td><td nowrap>—</td><td>先看大盘与全球指数、我的自选、我的持仓（市值、持仓盈亏、当日盈亏，开盘时价格自动刷新），再往下和 AI 对话，从分类目录进入各个功能</td></tr>
 <tr><td nowrap>每日复盘</td><td nowrap>—</td><td>打开就看市场处在什么状态：涨跌面、量能、短线情绪（涨停 / 跌停 / 炸板、昨日涨停今日表现、晋级、连板股）、指数中长期位置、两融、股债收益率、行业资金和龙虎榜；涨停股按行业分档并和前两个交易日比</td></tr>
+<tr><td nowrap>收盘复盘</td><td nowrap>—</td><td>交易日收盘后自动生成的收盘简报，查阅当天报告与历史记录；盘前打开时显示上一交易日，并注明原因</td></tr>
 <tr><td nowrap>产业资讯</td><td nowrap>资讯雷达</td><td>新闻、公司公告与事件线索，找出需要进一步核对的信息</td></tr>
 <tr><td nowrap>产业资讯</td><td nowrap>产业信号</td><td>GPU 租金、月度产业数据、原材料与招聘等上下游信号</td></tr>
 <tr><td nowrap>产业研究</td><td nowrap>20 个板块</td><td>侧栏里直接列出 20 个产业板块（点「产业研究」本身是全部板块一览），每个板块一页，配一组分步研究提示词：先让 AI 读研报，再按栏目一页页梳理技术路线、产业链和格局；可以复制到自己常用的 AI，也可以填进「问 Agent」。板块内容由你的 AI 查资料产出，产品不预先填写</td></tr>
@@ -115,7 +116,7 @@ Vibe Research 是一个 A 股、美股、港股的投研工作台。打开先看
 - **大盘与全球指数**：A 股上证指数、沪深300、深证成指、创业板指，美股道琼斯、纳斯达克综合，港股恒生指数、恒生科技。
 - **我的自选**：现价和涨跌幅，先列 10 只，可以展开全部；点名字进个股深挖。
 - **我的持仓**：股数和成本由交易流水算出，列出现价、市值、持仓盈亏（金额和百分比）、当日盈亏；合计按人民币、港元、美元分开，不换汇相加。当日盈亏 =（现价 − 昨收）× 股数；这只股票最近一个交易日有买卖或送转时不能只按昨收算，就不算并把原因写在「—」下面。「最近一个交易日」先看行情自带的成交日期，节假日里也认得出（行情停在节前那天）。没取到现价或昨收的显示「—」并说明，不当成 0；流水里有数据不对、没参与计算的，和持仓页一样提示。
-- **价格自动刷新**：自选和持仓在交易时段、页面在前台时约每 3 秒取一次；指数在 A 股、港股、美股任一开盘时每 15 秒取一次。港股算到 16:10，收盘竞价定下的收市价也会刷到。休市或切到别的窗口时不刷，指数条可以手动刷新。行情是腾讯快照，不是逐笔实时。
+- **价格自动刷新**：自选和持仓在交易时段、页面在前台时约每 10 秒取一次；指数在 A 股、港股、美股任一开盘时每 30 秒取一次。港股算到 16:10，收盘竞价定下的收市价也会刷到。休市或切到别的窗口时不刷，指数条可以手动刷新。行情是腾讯快照，不是逐笔实时；这个节奏是按跨境源站定的，要立刻看就点手动刷新。
 - 打开隐私模式时金额遮住，百分比照常显示。首页这部分只读，不会开始研究、调用模型或改台账。
 
 再往下直接提问；其他栏目右上角也能打开对话，围绕当前页面继续聊。
@@ -261,7 +262,7 @@ A 股最多查 30 只，持有的优先。某个来源没取到会列在「没�
 |---|---|
 | Claude Code 订阅 | 本机安装 Claude Code，并用 claude.ai 订阅登录 |
 | Codex 订阅 | 本机安装 OpenAI 官方 Codex CLI（0.160.0 及以上），并用 ChatGPT 账号 `codex login` 登录 |
-| WorkBuddy / CodeBuddy | 本机已安装并登录的 WorkBuddy 桌面版（自带 CodeBuddy Code），或腾讯官方 CLI `@tencent-ai/codebuddy-code` |
+| WorkBuddy / CodeBuddy | 腾讯官方 CLI `@tencent-ai/codebuddy-code`，在终端运行 `codebuddy` 登录；能借出登录的旧版 WorkBuddy 桌面版（自带 CodeBuddy Code）也会直接识别 |
 | 模型 API | 任意兼容 Chat Completions 的服务：DeepSeek、通义千问、智谱 GLM、Kimi、MiMo、OpenAI 等，填 API 地址、模型名和 key |
 
 - 第一次打开首页会弹出「请接入AI」：已登录的订阅点一下就能测试并保存；「其他接入方式」进入设置页填 API。也可以先关掉弹窗浏览栏目。
@@ -275,7 +276,7 @@ A 股最多查 30 只，持有的优先。某个来源没取到会列在「没�
 
 - **Codex**：`npm install -g @openai/codex`，在终端运行 `codex login`，用 ChatGPT 账号登录；回到「接入 AI」点「重新检测」，显示可用后点「测试并保存」。用 API key 登录的 Codex 不可用，避免订阅悄悄变成按量计费。
 - **Claude Code**：用 claude.ai 订阅登录后，设置页会自动检测；API key、Bedrock、Vertex 登录不算订阅。
-- **WorkBuddy / CodeBuddy**：装好并登录 WorkBuddy 桌面版就能直接识别，不用重复安装或登录；Windows 上装在别的盘或自定义文件夹，也会从「已安装的程序」登记或正在运行的 WorkBuddy 里找到。没有桌面版时，运行 `npm install -g @tencent-ai/codebuddy-code`，再运行 `codebuddy` 登录。仍找不到时（卡片显示「未安装」），先打开 WorkBuddy 再点「重新检测」，或在 WorkBuddy 卡片里填它的安装文件夹，或在启动前设环境变量 `CODEBUDDY_BIN`。
+- **WorkBuddy / CodeBuddy**：运行 `npm install -g @tencent-ai/codebuddy-code` 安装腾讯官方独立命令行，再在终端运行 `codebuddy` 登录一次（跟 WorkBuddy 桌面版的登录分开），回到「接入 AI」点「重新检测」。新版 WorkBuddy 桌面版把登录加密保存、只给它自己启动的程序用，本产品借不到，卡片会显示「借不到 WorkBuddy 的登录」（之前在卡片里指定过 WorkBuddy 位置的，装好独立命令行后先点「恢复自动检测」；设了 `CODEBUDDY_BIN` 的，改掉或去掉再重启）；能借到登录的旧版桌面版仍会直接识别，Windows 上装在别的盘或自定义文件夹，也会从「已安装的程序」登记或正在运行的 WorkBuddy 里找到。仍找不到时（卡片显示「未安装」），先打开 WorkBuddy 再点「重新检测」，或在 WorkBuddy 卡片里填它的安装文件夹，或在启动前设环境变量 `CODEBUDDY_BIN`。
 - **模型 API**：「接入 AI」→「API 接入」，选供应商，填 API 地址、模型名和 key，点「测试并保存」。
 
 本机状态不明确时，运行 `scripts/doctor`（Windows 为 `scripts\doctor.ps1`）查看修复提示。
@@ -283,7 +284,7 @@ A 股最多查 30 只，持有的优先。某个来源没取到会列在「没�
 <details>
 <summary>接入细节、工具权限与局域网访问</summary>
 
-- 研究的每个阶段是一次独立会话，只能调用 Vibe Research 的 5 个受控工具（列文件、读文件、确定性计算、写阶段产物、写报告），订阅 CLI 的内建工具全部关闭；收工检查由产品执行，四种 AI 来源都一样。
+- 研究的每个阶段是一次独立会话，只能调用 Mive Terminal 的 5 个受控工具（列文件、读文件、确定性计算、写阶段产物、写报告），订阅 CLI 的内建工具全部关闭；收工检查由产品执行，四种 AI 来源都一样。
 - 页面上的对话、研究、辩论和回测都允许 AI 联网和调用产品工具。通过接口调用时仍可传 `executionMode: "direct"` 要一轮不调用工具的回答；这时个股研究、多空辩论和 Agent 回测会直接报错，不会悄悄降级。
 - 订阅只认对应的订阅登录（Codex 只认 ChatGPT 登录，Claude 只认 claude.ai 订阅登录）。终端里的 API key 环境变量不会带进 CLI，避免计费方被悄悄换掉。研究只开放产品受控工具；用户配置与自动记忆保持关闭。
 - 例外：Codex 会读你自己的全局 `$CODEX_HOME/AGENTS.md`（没有参数能关）。产品指令优先级更高，但里面的称呼、语气等设定仍可能生效；产品不加载你的 `config.toml`。
@@ -324,7 +325,7 @@ HTTP 不加密，API key 和研究资料可能明文传输；不要暴露到公�
 Windows（PowerShell / CMD）：
 
 ```bat
-git clone https://github.com/dapangzhou/Vibe-Research.git vibe-research-agent
+git clone <仓库地址> vibe-research-agent
 cd vibe-research-agent
 scripts\setup-windows.cmd
 scripts\start.cmd
@@ -333,7 +334,7 @@ scripts\start.cmd
 macOS / Linux：
 
 ```bash
-git clone https://github.com/dapangzhou/Vibe-Research.git vibe-research-agent
+git clone <仓库地址> vibe-research-agent
 cd vibe-research-agent
 scripts/setup
 scripts/start
@@ -341,7 +342,7 @@ scripts/start
 
 - setup（`scripts/setup` 或 `scripts\setup-windows.cmd`）会创建 `.venv`、安装 Node / Python 依赖、初始化私有数据目录并运行体检。
 - start（`scripts/start` 或 `scripts\start.cmd`）会检查安装状态和端口，同时启动本机 API 与页面，两边都可用后打开 [http://127.0.0.1:5930](http://127.0.0.1:5930)；不需要开两个终端，按 Ctrl+C 同时关闭。
-- 端口：页面默认 5930、本机 API 默认 8765。默认端口被别的程序占用、或被系统保留（Windows 上 Hyper-V / WSL 常整段预留端口）时，会自动换一个空闲端口并在终端说明，浏览器打开的就是实际地址；已经开着一个 Vibe Research 时，会提示直接打开它。
+- 端口：页面默认 5930、本机 API 默认 8765。默认端口被别的程序占用、或被系统保留（Windows 上 Hyper-V / WSL 常整段预留端口）时，会自动换一个空闲端口并在终端说明，浏览器打开的就是实际地址；已经开着一个 Mive Terminal 时，会提示直接打开它。
   - 换了端口后，「接入 AI」里的模型 API 设置和对话记录要在新地址重新设置：它们存在浏览器里，按地址分开。同样的占用情况每次换到同一个端口；默认端口空出来后重启，就回到原来的地址和设置。
   - 想固定端口：`scripts/start --port 6930 --api-port 9765`（Windows：`scripts\start.cmd -Port 6930 -ApiPort 9765`），或设环境变量 `VRA_UI_PORT` / `VRA_API_PORT`。自己指定的端口不能用时直接报错，不会擅自换。
 - macOS / Linux 不想自动打开浏览器时，运行 `scripts/start --no-open`。
@@ -351,7 +352,7 @@ scripts/start
 
 ### 免安装版（Windows / macOS）
 
-不想装 Node、Python 和 Git，可以到 [Releases](https://github.com/dapangzhou/Vibe-Research/releases) 下载对应电脑的压缩包（由 `.github/workflows/portable.yml` 在打 `v*` tag 时构建；本仓库**还没有发布任何版本**，Releases 页目前是空的，先用下面的源码安装），包里带好了 Node 和 Python：
+不想装 Node、Python 和 Git，可以到 发行包目录 下载对应电脑的压缩包（由 `.github/workflows/portable.yml` 在打 `v*` tag 时构建；本仓库**还没有发布任何版本**，Releases 页目前是空的，先用下面的源码安装），包里带好了 Node 和 Python：
 
 | 电脑 | 系统要求 | 压缩包 |
 |---|---|---|
@@ -570,14 +571,98 @@ npm run build --prefix desktop
 .venv/bin/python -m pytest .agents/skills/data-access/scripts/tests -q
 ```
 
-最近本机验收记录（2026-10-11，v2.2.1 发布前）：
+最近本机验收记录（2026-11-24，v2.2.7 + 全站体检、安全加固、红涨绿跌统一与三态主题升级，首尔 Linux 生产机）：
 
-- orchestrator：Node 26 运行 `npm test`，**1265 项：1261 通过、4 项 Windows 专项跳过**；类型检查通过。
+- **安全与隐私脱敏**：`/auth/me` 向访客隐藏 `admin_user`，`/product` 对外隐藏服务路径与详细配置错误，HTTPS 下 `vra_token` Cookie 补 `; Secure`（附 `operator_boundary.test.ts` 回归）；替换 `desktop/public/og-cover.png`（152KB 脱敏封面）并清除 `close-review` 页脚脚本路径泄露。
+- **全站统一「红涨绿跌」**：美股雷达生成器（`us-market-radar`）及全部 516 份历史归档 HTML 迁移为 `data-color-conv="cn"`（红涨 `--up` / 绿跌 `--down`）、`/radar/` 连续盘后/休市重复快照 `<details>` 折叠与 `/radar/auto-refresh.js` 路径修正。
+- **全站三态主题与跨站导航**：工作台、四大静态报告与 `/xuanxue/`（「墨玉夜读」深色适配）统一使用 `vr-theme` 三态（跟随系统 / 浅色 / 深色，默认不写 `localStorage` 并监听系统配色与跨标签同步）；`.report-nav` 升级为吸顶五站点切换栏并将 `✦ AI 解读` 停靠右侧，修复静态报告 AI 面板 `Enter` 提交 `isComposing` 报错。
+- **SPA 与交互美化**：首页可见 H1 +「独立实时站点」4 卡 + `xl:grid-cols-4` 四栏对称目录、390px AI 面板解除固定高度截断、`DailyReview` 中屏断点防溢出与口径说明链接；`/xuanxue/` 修复 `深度思考` 对比度、`.m-k` 不换行与「公有领域」文案并走官方发布链同步。
+- **实测结果**：`desktop` **470/470**、后端 **1422 项（1414 通过 / 8 跳过 / 0 失败）**、前端生产构建与服务重启正常；公网 13 个路由 HTTP 200、接口脱敏核验通过、`/api/chat/stream` 流式冒烟正常；无头浏览器跨桌面/移动端与亮暗双态截图复验 Console 0 报错、0 溢出。回滚备份位于 `.local/backups/optimize-20261124/`、`sh:~/ashare-monitor/backups/optimize-20261124/` 与 `/opt/xuanxue-src/.backups/optimize-20261124/`。
+
+上一轮本机验收记录（2026-11-14，v2.2.7 + 进一步放宽网页 AI 限制，首尔 Linux 生产机）：
+
+- **长度**：手打问题上限 12000→24000 字（`MAX_QUESTION`）；整条消息含页面上下文 128000→256000（`MAX_WITH_PAGE` 与 `MAX_MESSAGE_CAP` 同步）；请求体上限 512KB→2MB（`CHAT_MAX_BODY`）。
+- **超时**：普通对话默认 180s→300s（`TURN_TIMEOUT_MS`）；轻对话 / 模型直连 300s→600s（Agent 路径本就 600s）。
+- **历史**：会话保留 24→40 轮（`HISTORY_TURNS`）；单轮历史截断 16000→32000 字；会话总量 200→400（`MAX_TURNS`）；前端持久历史 40→80 条（`MAX_PERSISTED`）。
+- **工具**：单轮工具调用 30→60 次（`MAX_TOOL_CALLS_PER_TURN`）；单个工具结果 120k→240k 字（`MAX_TOOL_RESULT_CHARS`）；工具循环软预算 60s→180s、占超时比例 0.6→0.8。
+- **额度**：env 每日 `VRA_AI_DAILY_LIMIT_PER_IP` / `VRA_AI_DAILY_LIMIT_TOTAL` 设为 0（不限）。**保留**取数来源额度（外部账号保护，非 AI 输出限制）与诚实 / 安全护栏（不编造、来源交叉核对、不承诺收益）。
+- 测试：后端全套 **1421 项：1413 通过、8 跳过、0 失败**；desktop **470/470**；类型检查与生产构建退出码 0。随行为更新三处旧上限断言（`light_chat` 超时/上限、`assistant_tools` 超大结果、`chat` 默认期限）。
+- 线上实测：`ai.quota.limits` = {per_ip:0, total:0}；24001 字报「问题须为 1–24000 字符」（新上限生效）；13000 字（超旧 12000 上限）正常返回回答；真机 2/2（输入框无 maxLength 硬限、可填 13000 字；首页流式回归 delta≥1）；6 个页面 / 目录 200。
+- 回滚：`.local/backups/relax-more-20261114-175724/`（chat/page_context/assistant_bridge/light_chat/service/api/useAiChat/light_chat.test 与 env 备份）。
+
+上一轮本机验收记录（2026-11-14，v2.2.7 + 后台数据优化，首尔 Linux 生产机）：
+
+- **性能优化（服务端快照缓存）**：`/admin/dashboard` 新增按 days 键的 30 秒快照缓存 + 并发请求合并（`collectAdminDashboardCached`），多标签 / 多管理员 / 60s 自动刷新共享同一次聚合；返回 `cache:{cached,age_sec,ttl_sec}` 并在界面显示「服务端缓存命中 / 新聚合」。同口径实测：30 天冷聚合 1.46s → 缓存命中 0.005s。测试仍直调不缓存的 `collectAdminDashboard`。
+- **新增「巡检」区块（ops）**：四类静态报告（全球新闻 / 美股雷达 / 收盘复盘 / A股盘中）最近生成时间、距今、过期阈值；A股盘中在上海机生成，标「远端」本机不统计；卜卦因子刷新新鲜度（阈值含周末）；最近备份份数与距今；TLS 证书到期（回环 TLS 握手取 peer cert，保持正常证书校验、失败如实显示缺失）。过期 / 备份久未更新 / 证书临期（≤14d warn、≤7d critical）进自动检查告警（`ops_*`），导航「巡检」带告警计数。
+- **新增导出**：访客表按当前筛选 / 排序导出 CSV（带 BOM 防 Excel 中文乱码、逗号引号转义、归属地拍平）；全量 dashboard 导出 JSON。两者均浏览器端落盘，不新增任何服务端接口。
+- **功能优化（研究钻取）**：最近运行加状态筛选（全部 / 完成 / 未完成 / 失败 / 过期）与直达证据查看器链接（`/runs/:id/viewer`，走管理员 cookie 只读白名单）。
+- **架构边界**：Core（orchestrator）只回中性 key 与中性告警文案，报告家族中文展示名放在垂类页面（`OPS_REPORT_LABEL`），Core 纯净度棘轮保持 0 新增行业词。
+- 测试：后端全套 **1421 项：1413 通过、8 跳过、0 失败**；desktop **471/471**；前后端类型检查、生产构建退出码 0；重启后 10 个页面 / 目录全部 200。新增 `admin_ops_cache.test.ts` 8 条（缓存命中 / 跨 days 隔离 / clear 复位 / 并发合并 / 巡检告警纯函数 / 证书分级）与 `admin_page.test.ts` 4 条（CSV 转义与 BOM / 年龄格式化 / 巡检归区 / 界面新控件）。
+- 真机（Chrome）验收 **15/15**：巡检面板四家族 + 远端标注 + 备份 + 证书天数；导出 CSV（校验 BOM 与表头）与 JSON（含 ops/cache）真实下载；运行筛选可点击、查看器 href 形如 `/runs/:id/viewer`；缓存标识可见；390px 无横向溢出。
+- 回滚：`.local/backups/admin-opt-20261114-132823/`（admin_dashboard.ts / api.ts / Admin.tsx / lib/admin.ts 与三份测试）。
+
+上上轮本机验收记录（2026-11-14，v2.2.7 + 原作者信息清洗，首尔 Linux 生产机）：
+
+- **清洗范围（线上访客可见或可抓取到的原作者信息，共两处）**：① 更新通道——后端 `update_check.ts` 三个常量曾指向上游原仓库，后调整为自有地址口径；顶部新版横幅与设置页「新版提示」卡的「看看更新了什么」外链整条移除（只留版本文案与升级步骤）；本部署另设 `VRA_UPDATE_CHECK=0` 关闭联网检查，`.local/update.json` 缓存的上游 release 信息清空。② 卜卦知识库——公开可访问的 `xuanxue/yijing_kb.json` 曾含外部整理者仓库链接（classicsSources 与说卦 sourceUrl），改 `/opt/xuanxue-src/_ref/build_classics.js` 源链后重建并发布到 site/、public/、dist/（含 .gz/.br），来源表述改为《周易》十翼通行本（公共领域经典传注）+ 中文维基文库核验源。
+- **保留不动**：第三方库许可证声明（Meta / Remix / Baidu / Microsoft，法律要求保留）；新闻内容里的同名人物（板球运动员 Simon Harmer）、来源名「开源中国」、股票名「新开源 / 恒拓开源」；仓库文档里的上游历史署名——它们不是网站呈现内容。
+- **棘轮**：`ui_boundary.test.ts` 新增「站点不携带原作者标识」，全文扫描 desktop/src、public、dist（历史作者标识与联系作者入口）；`update_notice.test.ts` 新增「新版提示不挂外部发布页链接」，旧的外链 rel 断言随行为更新为「不再有外链」。
+- 测试：后端全套 **1413 项：1405 通过、8 跳过、0 失败**；desktop **467/467**；前后端类型检查、生产构建退出码 0；重启 API 后 9 个页面 / 目录全部 200。
+- 真机（Chrome）验收 **13/13**：管理员登录后设置页新版提示卡显示「已用环境变量 VRA_UPDATE_CHECK=0 关掉，不会联网检查」、开关不可点、全页无 github 外链、无「看看更新了什么」；学易页今日卦卡正常渲染；卜卦页选股候选卡有卦文案、可见文本无 open-iching；线上 KB 无外部作者链接、传注与 15 条卦例完整、.gz/.br 与源一致；首页无新版横幅、AI 回答仍流式（SSE delta 分批到达）。
+- KB 重建前后逐字段 diff 仅 4 处差异（来源名 / 来源 URL / 构建时间戳），64 卦卦爻辞、传注、卦例、评分全部未动。
+- 回滚：`.local/backups/author-clean-20261114-124818/`（env 备份、update.json、前后端待改文件、xuanxue 源链与三份发布件）。
+- **后续修订（2026-11-14 同日，部署方决定：保留更新通道）**：上面「清洗范围①更新通道」一项按部署方要求**撤销**——历史阶段曾临时恢复上游更新通道：恢复 `update_check.ts` 三常量与顶部横幅 / 设置卡「看看更新了什么」外链，移除 `VRA_UPDATE_CHECK=0` 重新启用联网检查（`.local/update.json` 由下次检查回填）。**卜卦知识库②的清洗保留不变**。作者棘轮收窄为只守前端 / 静态件 / 构建产物里的知识库整理者链接（外部整理者链接）与「联系作者」，不再约束后端更新通道对上游的运行时引用。复验：后端 1421 项 1413 过 8 跳过 0 失败、desktop 470/470、类型检查与构建退出码 0；更新接口 `env_disabled:false`、`latest.url` 指向外部 release 链接；真机 4/4（设置卡不再显示 env 关闭态、开关可点）；KB 仍无外部作者链接。回滚备份仍为 `.local/backups/author-clean-20261114-124818/`（本次即从该备份恢复更新通道五文件）。
+- 顺带发现（未改，待部署方决定）：`og-cover.png` 是含真实自选 / 持仓截图的产品分享图，公网可见。
+
+更早一轮本机验收记录（2026-11-14，v2.2.7 + 全站 AI 流式定制，首尔 Linux 生产机）：
+
+- **全站 AI 流式输出**：新增 `/api/chat/stream` SSE 通道（与 `/chat` 同一套鉴权 / 每日额度 / 资料召回 / gate 规则；delta / thinking / tool / done / error 事件，5 秒心跳，`X-Accel-Buffering: no`）；传输层 `chatCompletionStream` 处理 SSE 分帧、tool_calls 跨 delta 拼接、`[DONE]` 可选、端点不支持流式时整包回退。前端全部 AI 入口改流式：首页主对话、底部控制台、按页抽屉（换页接管恢复已流到的正文）、资讯今日要点、每日复盘、记录推理审计、卜卦选股六处入口；思考 / 工具调用过程状态可视，流式光标完成即清。旧 `/chat` 与不传增量回调的发送方行为不变。
+- **四类静态报告页新增「AI 解读」面板**（全球新闻 / 美股雷达 / A股盘中 / 收盘复盘，含全部历史归档页）：随统一主题脚本 `report-theme.js` 挂载，自动读本页标题与正文，三个快捷问题 + 自由追问（带此前问答节选），流式上屏；浅色 / 深色跟随主题。雷达归档索引生成器 `us-market-radar/server/publish.py` 补齐统一壳（返回条 + 主题 + AI），重新发布后 `/radar/` 与其余三类一致。
+- **私人部署限制放宽**：新增 `VRA_AI_NUMBER_GATE=off` 开关（本站已设；阶段报告与辩论的数字核对不受影响），提示词不再要求模型自我审查数字；手打问题 4000→12000 字、整条消息 64000→128000 字（请求体上限同步 512KB）；直连 / 轻对话超时 120s→300s；卜卦 / 要点 / 复盘提示词放开方向性判断，保留逐字引用、不编造、不承诺收益与「起卦评分无预测力」的诚实前提。红线开关口径不变：红线开启的部署不透传逐字增量，只给最终核对稿。
+- **聊天回答提速（「深度思考」用户开关，同轮）**：输入条（首页/控制台/抽屉共用）、报告页 AI 面板、卜卦页页签栏各加可见开关，偏好键 `vr-ai-thinking` 全站共用、**默认开**（不替用户关思考）；关闭后请求带 `thinking:"off"`。优先级：请求显式选择 > 部署默认 `VRA_AI_THINKING`（仅无工具问答）> 开；非法值报 `bad_thinking`。质量护栏：部署默认关时带工具 Agent 仍保持思考（实测关思考会采信「周六收盘」垃圾帖）；用户显式关时 Agent 尊重且开关明示「来源甄别减弱」；Agent 提示词加网页来源交叉核对纪律。开关关闭时同口径实测：长上下文首字 11.5s/13.8s→3.6s/3.1s、整轮 20.0s/21.1s→8.6s/7.7s；默认开恢复后陷阱问复验 Agent 正确答「周六休市、最近交易日周五收 3634.35」（思考事件 209）。严格端点 400 时传输层去字段重试一次。连接复用实测握手仅 ~70ms/次，收益不抵风险，明确不做。
+- 测试：后端全套 **1412 项：1404 通过、8 跳过（Windows 实机专项）、0 失败**；desktop **466/466**；前后端类型检查、生产构建通过。新增 `chat_stream.test.ts` 12 条回归（SSE 增量 / 思考 / tool_calls 拼接 / 无 DONE / 整包回退 / 错误口径 / 红线透传开关 / 数字闸门开关 / 思考开关优先级与 400 回退 / 非法 thinking 值拦截 / API 层 SSE 形状与鉴权）与 `thinking_pref.test.ts` 3 条（默认开 / 存储不可用偏质量 / 输入条开关渲染）；长度边界、轻对话超时、数字闸门与发送通道棘轮随行为变更更新（边界动态取常量），Core 纯净度措辞改用非行业词。
+- 上线后自动化检查：/health 报 2.2.7、/update 已是最新；首页 / 管理页 / 四类报告页 / 卜卦选股共 7 页全部 200。公网 SSE 冒烟：direct 33 个增量、首增量 5.0s / 末增量 6.1s（逐段到达、非缓冲整包）；agent 21 增量 + 193 思考事件 + 22 工具事件，真实取数回答正常；旧 /chat 2.4s 正常。
+- 真机（Chrome）验收 **10/10**：首页对话流式（0→140 字、跨度 4.2s）；雷达归档索引统一壳生效（默认浅色 + 返回条）；雷达 AI 面板流式解读（74 次采样、3188 字、跨度 61.8s，含长思考期「深度思考中…」状态）与追问流式；收盘复盘 AI 入口；卜卦 AI 对比流式（54 次采样、2271 字）；移动端 390px 面板无横向溢出（366px）、最小字号 12.5px。二轮开关验收 **13/13**：三处开关默认开、可切换、请求体 thinking 字段随开关（off/on 各有证据）、跨页偏好同步与持久化、390px 加开关后无溢出；默认开同口径首字 10.7s（193 思考事件），报告面板关思考后首正文 4.1s。
+- 本轮未重跑：Windows 实机、全部外部取数端点、完整研究业务。多空辩论 / 引导工具是结构化阶段产物（非聊天正文），保留阶段级交付，未改流式。
+- 回滚路径：`.local/backups/ai-stream-20261114-095752/`（含改动前全部受影响文件与 env 备份）——恢复文件、去掉 `VRA_AI_NUMBER_GATE` 行后重启 API 并重建前端即可；卜卦源备份在 `/opt/xuanxue-src/.backups/ai-stream-20261114/`。
+
+上一版本机验收记录（2026-11-14，v2.2.7，首尔 Linux 生产机）：
+
+- 同步上游 v2.2.7 五项修复（#59 CodeBuddy 大输出截断改临时文件、独立 CLI 不再强加 WorkBuddy 精简包、支持时传 --port 0、运行页 CSP 允许同站跳转、停服务同步删 Agent 临时工作区）；本站站点定制与管理员后台面板保持不变。上游补丁按文件手工/三方应用，未整仓 pull。
+- 后端全套 **1400 项：1392 通过、8 跳过（Windows 实机专项）、0 失败**；前后端类型检查通过。本轮无前端源码改动，未重建前端（版本号运行时读 orchestrator/package.json）。
+- 上游新增 7 条回归用例全部通过：300 KB 大输出后立即退出仍拿全回答（CodeBuddy/Claude）、4 MB 上限照旧、独立 CLI 不设精简包、--port 有无两种情况、运行页 CSP 允许同站跳转且禁脚本、SIGTERM 时临时工作区被删。
+- 上线后自动化检查：/health 报 2.2.7、/update 显示已是最新；首页/管理页/四类报告页/卜卦选股共 7 页全部 200；网站 AI 冒烟（/chat direct 模式）4.6 秒正常回复；线上 /ui 页 CSP 已含 allow-same-origin 且仍禁脚本。
+- 顺手修复 4 个与升级无关的既有测试失败（先对比升级前快照分基线）：26 个 macOS ._ 元数据垃圾文件归档后清理（NUL/UTF-8 卫生两项）；admin_dashboard API 用例夹具改动态日期（原固定日期滑出 days=7 窗口的时间炸弹）；ui_boundary 断言随 2026-11-02「首屏不挡渲染、失败态首页内联」的行为变更更新并补棘轮。
+- 本轮未重跑：Windows 实机、全部外部取数端点、完整研究业务；没有真实 CodeBuddy 订阅环境（上游发布记录同样未验证）。
+
+上一版本机验收记录（2026-10-31，v2.2.6，macOS；历史记录，不并入本轮验收）：
+
+- 同步上游 v2.2.5（#56 WorkBuddy 内置 CLI 借不到登录）与 v2.2.6（中文 Windows legacy 取数乱码）两项修复；本站部署自带的站点定制与管理员后台面板保持不变。
+- 后端全套 **1374 项：1366 通过、8 跳过（Windows 实机专项）、0 失败**；desktop **432/432**；前后端类型检查通过；生产构建通过。本站测试数多于上游发布记录，因为包含站点专有功能与后台面板用例。
+- 新增回归已生效：#56 的内置 CLI 无 token / 空账号 / 软链接 / 对话中掉登录等用例全过；legacy 取数在 `PYTHONIOENCODING=gbk` 管道下按 UTF-8 输出，中文标题正常解析。
+- 本轮未重跑 Windows 实机、全部外部取数端点或完整研究业务；上游两项修复的行为边界以上游发布记录为准。
+
+上一版本机验收记录（2026-10-26，v2.2.4，macOS；历史记录，不并入本轮验收）：
+
+- 后端全套 **1289 项：1281 通过、8 跳过、0 失败**；desktop **351/351**；前后端类型检查通过。
+- #56 修复经 GPT-6.1 Sol 独立审查两轮，第一轮 2 条 P2 已修，复核无问题。新增 6 条回归用例。用假 CLI 复现「独立版未登录 + 内置版已登录」：修复前报未登录，修复后连上内置版。
+- 本轮未重跑 Python 本地测试、外部取数端点、完整研究业务或 Windows 实机；Python 由 CI 跑。#56 没有用真实已登录 WorkBuddy 账号复验。
+
+历史本机验收记录（2026-10-23，v2.2.3，macOS；历史记录，不并入本轮验收）：
+
+- 官方 WorkBuddy 桌面版内置 CLI **2.161.0**：生产登录探针为 `ready`，一次无工具真实最小对话返回 `WB2161_OK`，约 6.8 秒；旧内置 CLI 2.137.1、确切版本的独立 npm CLI 2.161.0 登录探针也为 `ready`。真实账号响应均带 token；无 token 结构由可控 CLI 经生产入口回归覆盖，不当作真实无 token 账号验收。
+- 适配器单文件回归 **57 项：54 通过、3 项 Windows 实机专项跳过**。后端全套首轮 **1280 项：1271 通过、8 跳过、1 失败**；唯一失败是临时 `[Unreleased]` 标题与版本一致性检查冲突，修正后该项单独复验通过。本次同步 v2.2.3 后版本一致性检查通过，未重跑整套后端。
+- desktop **351/351**，生产构建通过；前后端类型检查通过。兼容性修复的三份独立 GPT-6.1 Sol 审查均为 PASS，无新增或加剧的 P1/P2/P3。详细证据见 [CLI 2.161.0 兼容性核查](docs/workbuddy-cli-2.161.0-compatibility-2026-10-23.md)。
+- 本轮未重跑 Python、全部外部取数端点、完整研究业务或 Windows 实机；下面的旧测试与业务记录只作历史证据。
+
+历史本机验收记录（2026-10-18，v2.2.2 发布前，macOS；以下为历史记录，不并入本轮验收）：
+
+- orchestrator：Node 26 运行 `npm test`，**1275 项：1266 通过、8 项 Windows 专项跳过**；另有 1 项对时间敏感的测试在机器负载高时超时，所在文件单独重跑全部通过；类型检查通过。
 - desktop：**351/351**，类型检查与生产构建通过（构建只有 Vite 的打包体积提示）；Python（计算库 311、回测 583、数据脚本 580）：**1474/1474**；mypy 检查 106 个文件通过。
-- 报告数字核对：拿本机 9 份历史报告重跑，一处都没遮；随机造的数字被误认成有出处 11/2700（0.41%）。
-- v2.2.0 发版前两轮独立只读审计（Codex 6.1 Sol、Opus 5.5），去重后 11 条真问题全部修复；v2.2.1 修的 4 处来自 Vibe AStock 合并 v2.2.0 时的发版审计，修复补丁另做了一次独立复核（Opus 5.5），找到的 6 处全部修掉。每条都做了反向检查（把修复改回去，测试必须变红）。
+- 报告数字核对（v2.2.1 发布前做的，v2.2.2 没改这部分）：拿本机 9 份历史报告重跑，一处都没遮；随机造的数字被误认成有出处 11/2700（0.41%）。
+- v2.2.0 发版前两轮独立只读审计（Codex 6.1 Sol、Opus 5.5），去重后 11 条真问题全部修复；v2.2.1 修的 4 处来自 Vibe AStock 合并 v2.2.0 时的发版审计，修复补丁另做了一次独立复核（Opus 5.5），找到的 6 处全部修掉。v2.2.2 搬回的 Windows 修复在 Vibe AStock v2.1.1 发版前审计过（Codex 6.1 Sol），搬回来的补丁又审一轮（Codex 6.1 Sol），发现私密文件收紧漏了拒绝规则、所有者两处，修复补丁复核一次，没有新的严重或中等问题。每条都做了反向检查（把修复改回去，测试必须变红）。
+- v2.2.2 修的是 Windows 问题，但没有 Windows 实机：Windows 专项只在 GitHub 的 Windows 测试机上跑（它以管理员身份运行），私密文件的 5 条实测都实际跑了；没以管理员身份运行时的收紧、npm 装的 Claude Code / CodeBuddy 的真实启动、取消时的 5 秒确认和删除重试没有实测；闪窗口的修复（隐藏子进程窗口）没有测试能验证，也没在 Windows 上实测。
 - 回测页上一版（v2.1.0）用 Claude Code 订阅真跑过一次（茅台 + 宁德时代等权组合，2019–2025 均线交叉，对沪深300）；v2.2.0 改了期末结算，靠测试覆盖，没有再真跑。
-- 三家订阅的研究运行范围见 [CHANGELOG](CHANGELOG.md) v2.0.0 条目；本轮未重跑全部外部取数端点或 Windows 实机。
+- 三家订阅的研究运行范围见 [CHANGELOG](CHANGELOG.md) v2.0.0 条目；该轮未重跑全部外部取数端点或 Windows 实机。
 - 历史业务验证保留在 [M40 验收](docs/发布候选与隐私验收_M40_2026-09-07.md)，不当作本版全业务验收。
 
 项目约定：每个环节完成后先测试；重要改动做一次独立审查（Opus 5），逐条核实、修复后复验受影响范围；审查完成前不把
@@ -592,7 +677,7 @@ npm run build --prefix desktop
 
 对照基线为 v1.2.0 发布说明（历史）。完整变化见 [CHANGELOG](CHANGELOG.md)。
 
-| 方面 | v1.2.0 | v2.2.1 |
+| 方面 | v1.2.0 | v2.2.7 |
 |---|---|---|
 | AI 底座 | 内置 Codex Harness（Codex SDK 0.153.4） | 不再内置；三家订阅直接调用使用者本机的官方 CLI，模型 API 直接走 Chat Completions |
 | Codex 订阅 | 产品专用登录（`.local/codex-home`） | 使用者自己 `codex login`（ChatGPT 账号）的 Codex CLI，与 Claude Code、WorkBuddy 同级 |
@@ -616,4 +701,4 @@ npm run build --prefix desktop
 
 本仓库采用 [MIT License](LICENSE)。
 
-**作者：** [@dapangzhou](https://github.com/dapangzhou)
+**站点：** Mive Terminal（https://mive.top）

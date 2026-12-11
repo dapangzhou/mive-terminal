@@ -10,6 +10,7 @@ import { ReportHistory } from "@/components/ui/ReportHistory";
 import { BacktestCharts } from "@/components/BacktestCharts";
 import { backend, friendlyAgentError } from "@/lib/backend";
 import { addNote, loadNotes, type Note } from "@/lib/notes";
+import { isSignedInRole, useAuth } from "@/lib/auth";
 import { appendixMarkdown, parseBacktestView, type BacktestView } from "@/lib/backtestView";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
@@ -21,6 +22,8 @@ const id = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(
 const session = () => `bt-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`.slice(0, 24);
 
 export function Backtest() {
+  const auth = useAuth();
+  const admin = auth.ready && isSignedInRole(auth.role);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [running, setRunning] = useState(false);
@@ -75,8 +78,10 @@ export function Backtest() {
         setLastReport(archive);
         setView(parsed);
         setMessages((m) => [...m, { id: id(), role: "agent", content: `${out.message}\n\n${archive}` }]);
-        try { setNotes(await addNote("回测", out.title, archive)); }
-        catch (e) { setArchiveError(`报告已经生成，但自动归档失败：${e instanceof Error ? e.message : String(e)}`); }
+        if (admin) {
+          try { setNotes(await addNote("回测", out.title, archive)); }
+          catch (e) { setArchiveError(`报告已经生成，但自动归档失败：${e instanceof Error ? e.message : String(e)}`); }
+        }
       }
     } catch (e) {
       if (!ac.signal.aborted) setMessages((m) => [...m, {
@@ -126,13 +131,13 @@ export function Backtest() {
               if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
             }} disabled={running} rows={2}
               placeholder="例如：验证过去五年，某个均线策略在贵州茅台上是否跑赢买入持有…（Shift+Enter 换行）"
-              className="max-h-36 min-h-[52px] flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground/70 disabled:opacity-50" />
+              className="max-h-36 min-h-[52px] flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50" />
             <button onClick={() => void send()} disabled={!draft.trim() || running}
               className="ai-send grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground transition-opacity disabled:opacity-35" aria-label="发送">
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </button>
           </div>
-          <p className="mt-2 text-center text-[11px] text-muted-foreground/65">报告只依据真实工具返回生成；数据不足或口径不成立时会继续追问，不会硬算。</p>
+          <p className="mt-2 text-center text-[11px] text-muted-foreground">报告只依据真实工具返回生成；数据不足或口径不成立时会继续追问，不会硬算。</p>
           {archiveError && <p className="mt-2 text-center text-xs text-destructive">{archiveError}</p>}
         </div>
       </GlassCard>

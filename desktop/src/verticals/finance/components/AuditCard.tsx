@@ -40,7 +40,7 @@ function IssueGroup({ title, items, names, shown }: { title: string; items: Audi
           <li key={`${i.subject}:${i.ref}`} className="break-words">
             <span className="text-foreground">{shown(issueSubject(i, names))}</span>
             {i.files ? `：${filesText(i.files)}` : ""}
-            {i.last ? <span className="text-muted-foreground/70">（最后登记 {fmtAt(i.last.at)}）</span> : null}
+            {i.last ? <span className="text-muted-foreground">（最后登记 {fmtAt(i.last.at)}）</span> : null}
           </li>
         ))}
       </ul>
@@ -141,7 +141,7 @@ export function AuditCard() {
   return (
     <GlassCard className="mt-4">
       <div className="mb-1 flex flex-wrap items-center gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ShieldCheck className="h-4 w-4 text-primary" /> 防篡改核对</h3>
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold"><ShieldCheck className="h-4 w-4 text-primary" /> 防篡改核对</h2>
         <span className="text-xs text-muted-foreground">研究结束、记录保存时都会在本地登记簿里记一个指纹</span>
         <button type="button" onClick={verify} disabled={busy !== null} className={cn(BTN, "ml-auto")}>
           {busy === "verify" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}

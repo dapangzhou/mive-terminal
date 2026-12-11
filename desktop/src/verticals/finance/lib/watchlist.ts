@@ -8,12 +8,32 @@ import { backend, type LedgerRecord } from "./backend.ts";
 import { normalizeMarketSymbol } from "./marketSymbol.ts";
 
 let cache: string[] = [];
+/**
+ * 首屏订阅用的快照：`ready=false` 时页面显示骨架，hydrate 完成后原地更新。
+ * 失败也要 `hydrated=true` + `error`：否则页面会永远停在“正在读取”，
+ * 而且“读失败”会被误当成“没有自选”。
+ */
+export interface WatchSnapshot { codes: string[]; ready: boolean; hydrated: boolean; error: string | null }
+let snapshot: WatchSnapshot = { codes: [], ready: false, hydrated: false, error: null };
+const listeners = new Set<() => void>();
+let loadError: string | null = null;
+function publish(error: string | null = loadError): void {
+  loadError = error;
+  snapshot = { codes: [...cache], ready: hydrated, hydrated, error: loadError };
+  for (const fn of listeners) fn();
+}
+let hydrated = false;
+export function subscribeWatch(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+export function watchSnapshot(): WatchSnapshot { return snapshot; }
 /** 已经排进队、还没写进台账的「加一只」：重读台账时补回缓存，别的页面这时读到的列表里也有它 */
 const pending = new Set<string>();
 
 /** 台账里当前的 代码 → 记录 id。同一代码有多条时保留第一条，其余当重复处理 */
-async function currentIds(): Promise<{ ids: Map<string, string>; dupes: string[] }> {
-  const led = await backend.ledger();
+async function currentIds(fresh = true): Promise<{ ids: Map<string, string>; dupes: string[] }> {
+  const led = await backend.ledger({ kinds: ["watch"], metadata: false, fresh });
   const rows: LedgerRecord[] = led.records.watch ?? [];
   const ids = new Map<string, string>();
   const dupes: string[] = [];
@@ -31,11 +51,43 @@ async function currentIds(): Promise<{ ids: Map<string, string>; dupes: string[]
  *    **不含新记录的旧快照**,落地后表现为"刚存的东西不见了"。用序号丢弃过期结果。
  */
 let seq = 0;
-export async function hydrateWatch(): Promise<void> {
+export function resetWatchCache(): void {
+  seq++;
+  cache = [];
+  hydrated = false;
+  loadError = null;
+  pending.clear();
+  if (typeof window !== "undefined") {
+    try { delete (window as { __vraBootLedger?: unknown }).__vraBootLedger; } catch { /* ignore */ }
+  }
+  publish(null);
+}
+
+/** 已登录账号（管理员与注册用户）才读台账；访客不发必然 403 的请求。 */
+export async function hydrateWatchIfAdmin(): Promise<void> {
+  const { fetchAuth } = await import("./auth");
+  const auth = await fetchAuth();
+  if (auth.role !== "admin" && auth.role !== "user") {
+    resetWatchCache();
+    return;
+  }
+  await hydrateWatch();
+}
+
+export async function hydrateWatch(fresh = true): Promise<void> {
   const mine = ++seq;
-  const { ids } = await currentIds();
-  if (mine !== seq) return;   // 期间又发生了一次 hydrate,以更晚那次为准
-  cache = [...ids.keys(), ...[...pending].filter((c) => !ids.has(c))];
+  try {
+    const { ids } = await currentIds(fresh);
+    if (mine !== seq) return;   // 期间又发生了一次 hydrate,以更晚那次为准
+    cache = [...ids.keys(), ...[...pending].filter((c) => !ids.has(c))];
+    hydrated = true;
+    publish(null);
+  } catch (e) {
+    if (mine !== seq) throw e;  // 已有更新的一轮在跑，不让旧失败覆盖它
+    hydrated = true;            // 失败也要结束等待态，否则页面永久显示“正在读取”
+    publish(e instanceof Error ? e.message : String(e));
+    throw e;
+  }
 }
 
 /** ⚠️ 返回**副本**:直接交出内部数组的话,调用方一个 `sort()` / `push()` 就改了缓存而没写台账 */
@@ -83,7 +135,7 @@ export function addWatch(code: string): Promise<void> {
   if (!c) return Promise.reject(new Error(`代码不对：${code}`));
   const before = cache.includes(c);
   pending.add(c);
-  if (!before) cache = [...cache, c];
+  if (!before) { cache = [...cache, c]; publish(); }
   const work = saveQueue.catch(() => undefined).then(async () => {
     let confirmed = false;
     try {
@@ -96,7 +148,34 @@ export function addWatch(code: string): Promise<void> {
         // 连重读都失败：这一只没确认写进去，就从缓存撤掉（加之前就在的不动）。
         // 不撤的话页面按缓存显示「已在自选」、按钮锁死，恢复连接后也没法重试（审计第二轮，C3 修复引入）。
         // 写了一半才断（其实存上了）也没关系：重试时先读台账，已经有了就不再写
-        if (!confirmed && !before) cache = cache.filter((x) => x !== c);
+        if (!confirmed && !before) { cache = cache.filter((x) => x !== c); publish(); }
+      });
+    }
+  });
+  saveQueue = work.catch(() => undefined);
+  return work;
+}
+
+/**
+ * 移除一只（排队、增量）。与 `addWatch` 对称：先乐观移除，轮到它时按台账最新内容删这一条。
+ * 写失败或重读失败时把这一只放回缓存（除非它本来就不在），别让界面停在“已经没了”的假象上。
+ */
+export function removeWatch(code: string): Promise<void> {
+  const c = normalizeMarketSymbol(code);
+  if (!c) return Promise.reject(new Error(`代码不对：${code}`));
+  const before = cache.includes(c);
+  pending.delete(c);
+  if (before) { cache = cache.filter((x) => x !== c); publish(); }
+  const work = saveQueue.catch(() => undefined).then(async () => {
+    let confirmed = false;
+    try {
+      const { ids } = await currentIds();
+      const id = ids.get(c);
+      if (id) await backend.ledgerDelete("watch", id);
+      confirmed = true;
+    } finally {
+      await hydrateWatch().catch(() => {
+        if (!confirmed && before) { cache = [...cache, c]; publish(); }
       });
     }
   });
@@ -111,4 +190,3 @@ export function saveWatch(codes: string[]): Promise<void> {
   saveQueue = work.catch(() => undefined);
   return work;
 }
-

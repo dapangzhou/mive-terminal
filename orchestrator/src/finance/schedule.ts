@@ -318,5 +318,11 @@ export const FINANCE_SCHEDULE: ScheduleDef = {
       // 箭头包一层:verdicts.ts 反过来引用本文件,直接写函数名在加载顺序颠倒时会读到未初始化的绑定
       run: (j) => verdictDue(j),
     },
+    {
+      id: "tripwire_check", label: "条件绊线检查", at: "14:55", defaultEnabled: true,
+      description: "检查已启用的价格与涨跌幅条件绊线；命中时写入收件箱并推送群机器人（同一规则 4 小时内不重复触发）。只列事实与用户预案。",
+      // 动态导入：tripwires.ts 复用本文件的 rowsOf / pool，避免静态互引导致加载顺序异常
+      run: async (j) => (await import("./tripwires.ts")).tripwireCheckJob(j),
+    },
   ],
 };

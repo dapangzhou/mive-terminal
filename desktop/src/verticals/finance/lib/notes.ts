@@ -9,7 +9,7 @@
  *    所以缓存必须在 React 挂载**之前**灌好（见 `main.tsx` 的 hydrate）。
  *    写则必须异步——写失败要让调用方看得见，不能默默"保存成功"。
  */
-import { backend, type LedgerRecord } from "./backend";
+import { backend, type LedgerRecord } from "./backend.ts";
 
 export interface Note {
   id: string;
@@ -72,13 +72,19 @@ const toNote = (r: LedgerRecord): Note => {
 let seq = 0;
 export async function hydrateNotes(): Promise<void> {
   const mine = ++seq;
-  const led = await backend.ledger();
+  const led = await backend.ledger({ kinds: ["note"] });
   if (mine !== seq) return;
   enumLabels = led.labels.enums ?? {};
   cache = (led.records.note ?? []).map(toNote).sort((a, b) => b.ts - a.ts);
 }
 
 /** ⚠️ 返回**副本**:直接交出内部数组的话,调用方一个 `sort()` 就改了缓存而没写台账 */
+export function resetNotesCache(): void {
+  seq++;
+  cache = [];
+  enumLabels = {};
+}
+
 export function loadNotes(): Note[] {
   return [...cache];
 }

@@ -1,6 +1,6 @@
 <p align="center"><a href="README.md">简体中文</a> | <b>English</b></p>
 
-<h1 align="center">Vibe Research</h1>
+<h1 align="center">Mive Terminal</h1>
 
 <p align="center">
   <b>A research workbench for China A-shares, US stocks, and Hong Kong stocks</b><br>
@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-yellow"></a>
-  <a href="CHANGELOG.md"><img alt="Source v2.2.1" src="https://img.shields.io/badge/source-v2.2.1-F35D2B"></a>
+  <a href="CHANGELOG.md"><img alt="Source v2.2.7" src="https://img.shields.io/badge/source-v2.2.7-F35D2B"></a>
   <img alt="Markets: CN, US, HK" src="https://img.shields.io/badge/markets-CN%20%7C%20US%20%7C%20HK-0b7285">
   <img alt="183 data endpoints" src="https://img.shields.io/badge/data-183%20endpoints-2f9e44">
   <img alt="AI: Claude Code, Codex, WorkBuddy, or a model API" src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20WorkBuddy%20%7C%20API-black">
@@ -27,9 +27,9 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-Vibe Research is a research workbench for China A-shares, US stocks, and Hong Kong stocks. Open it to see the indices, your watchlist, and your holdings P&L first, then review the market, follow the news, research industries and companies, and test ideas, all in one page, and your research records and documents stay on your own computer.
+Mive Terminal is a research workbench for China A-shares, US stocks, and Hong Kong stocks. Open it to see the indices, your watchlist, and your holdings P&L first, then review the market, follow the news, research industries and companies, and test ideas, all in one page, and your research records and documents stay on your own computer.
 
-- **8 primary sections**: Home, Daily review, Industry news, Industry research, Research tools, My stocks, Library, and Connect AI. Home opens with China and global indices, then your watchlist and holdings (with holdings P&L and today's P&L, prices refreshing on their own while markets are open), and the chat below them. Sections with several pages fold them into a second level; Research tools, for example, holds Company deep dive, Bull/bear debate, Backtesting, and Candidate pool, and Industry research lists each sector directly.
+- **9 primary sections**: Home, Daily review, Close review, Industry news, Industry research, Research tools, My stocks, Library, and Connect AI. Home opens with China and global indices, then your watchlist and holdings (with holdings P&L and today's P&L, prices refreshing on their own while markets are open), and the chat below them. Sections with several pages fold them into a second level; Research tools, for example, holds Company deep dive, Bull/bear debate, Backtesting, and Candidate pool, and Industry research lists each sector directly.
 - **183 data endpoints** (36 layers) across CN, US, and HK: quotes, candles, tick trades, financial statements, consensus, filings, reports, fund flows, Southbound flows and A/H premiums, top-10 shareholders, revenue breakdowns, US and HK company profiles, dividends, and earnings release dates, options, index constituents and valuation, futures and commodities, earnings previews / institutional visits / insider trades / buybacks / share pledges / dragon-tiger list / lock-up expiries, convertible bonds, SEC / FINRA / CBOE, news, macro data, industry thermometers, hiring, and more.
 - **Six-stage company research (A-shares, Hong Kong, US)**: company profile → financials → earnings expectations → valuation → risk → report. Raw data keeps its source; derived figures keep their calculations.
 - **Document library**: import PDFs, Word files, and more; search them, ask questions, and follow citations back to the source text.
@@ -81,7 +81,7 @@ Captured on October 10, 2026 from the development build (market closed), in a se
 
 ## Features
 
-The sidebar has 8 primary sections; those with several pages fold them into a second level (click the arrow next to a section to expand it; with the sidebar collapsed to icons, clicking an icon opens its pages beside it):
+The sidebar has 9 primary sections; those with several pages fold them into a second level (click the arrow next to a section to expand it; with the sidebar collapsed to icons, clicking an icon opens its pages beside it):
 
 <table>
 <thead>
@@ -90,6 +90,7 @@ The sidebar has 8 primary sections; those with several pages fold them into a se
 <tbody>
 <tr><td nowrap>Home</td><td nowrap>—</td><td>China and global indices, your watchlist, and your holdings (market value, holdings P&amp;L, today's P&amp;L, prices refreshing on their own while markets are open) first; chat with AI below, and open features from the grouped directory</td></tr>
 <tr><td nowrap>Daily review</td><td nowrap>—</td><td>Where the market stands at a glance: breadth, turnover, short-term sentiment (limit-ups / limit-downs / failed seals, how yesterday's limit-ups did today, promotion rates, limit-up streaks), where the indices sit over the longer term, margin balance, equity vs. bond yields, sector fund flows, and the Dragon-Tiger list; limit-up stocks grouped by industry and compared with the previous two trading days</td></tr>
+<tr><td nowrap>Close review</td><td nowrap>—</td><td>A close-of-day briefing generated automatically after each trading session, with the day's report and history; before the open it shows the previous session and says why</td></tr>
 <tr><td nowrap>Industry news</td><td nowrap>Intelligence radar</td><td>News, company filings, and event leads that warrant further checking</td></tr>
 <tr><td nowrap>Industry news</td><td nowrap>Industry signals</td><td>Supply-chain signals such as GPU rental rates, monthly industry data, raw materials, and hiring</td></tr>
 <tr><td nowrap>Industry research</td><td nowrap>20 sectors</td><td>The sidebar lists the 20 industry sectors directly (click Industry research itself for an overview of all of them). Each sector has its own page with a set of step-by-step research prompts: have the AI read the research reports first, then work through technology roadmaps, the supply chain, and the competitive landscape one page at a time; copy a prompt into your own AI or drop it into the chat in the upper-right corner. Your AI produces the sector content from what it finds; the product doesn't pre-fill it</td></tr>
@@ -260,7 +261,7 @@ See [datasources/CATALOG.md](datasources/CATALOG.md) for the endpoint catalog.
 |---|---|
 | Claude Code subscription | Claude Code installed locally and signed in with a claude.ai subscription |
 | Codex subscription | OpenAI's official Codex CLI (0.160.0 or later) installed locally and signed in with a ChatGPT account via `codex login` |
-| WorkBuddy / CodeBuddy | A locally installed, signed-in WorkBuddy desktop app (which bundles CodeBuddy Code), or Tencent's official CLI `@tencent-ai/codebuddy-code` |
+| WorkBuddy / CodeBuddy | Tencent's official CLI `@tencent-ai/codebuddy-code`, signed in by running `codebuddy` in a terminal; an older WorkBuddy desktop app (which bundles CodeBuddy Code) whose login can still be shared is also detected directly |
 | Model API | Any Chat Completions–compatible service (DeepSeek, Qwen, Zhipu GLM, Kimi, MiMo, OpenAI, and others): enter the API base URL, model name, and key |
 
 - On first launch the home page shows a setup dialog: a signed-in subscription can be tested and saved in one click, and **Other connection methods** opens Settings for API configuration. You can dismiss the dialog and browse first.
@@ -274,7 +275,7 @@ See [datasources/CATALOG.md](datasources/CATALOG.md) for the endpoint catalog.
 
 - **Codex**: run `npm install -g @openai/codex`, then `codex login` in a terminal to sign in with your ChatGPT account. Return to **Connect AI**, click **Recheck**, and click **Test and save** once it shows as available. A Codex CLI signed in with an API key is not accepted, so a subscription cannot silently turn into pay-as-you-go billing.
 - **Claude Code**: once signed in with a claude.ai subscription, Settings detects it automatically. API-key, Bedrock, and Vertex logins do not count as a subscription.
-- **WorkBuddy / CodeBuddy**: an installed, signed-in WorkBuddy desktop app is detected directly, with no second installation or login. On Windows, an install on another drive or in a custom folder is also found through the installed-programs registry or a running WorkBuddy. Without the desktop app, run `npm install -g @tencent-ai/codebuddy-code`, then run `codebuddy` once to sign in. If WorkBuddy still is not found (the card shows "not installed"), open WorkBuddy and click **Recheck**, or enter its installation folder on the WorkBuddy card, or set `CODEBUDDY_BIN` before starting.
+- **WorkBuddy / CodeBuddy**: run `npm install -g @tencent-ai/codebuddy-code` to install Tencent's official standalone CLI, run `codebuddy` once in a terminal to sign in (this login is separate from the WorkBuddy desktop app's), then click **Recheck** under **Connect AI**. Newer WorkBuddy desktop versions store their login encrypted and only hand it to programs WorkBuddy itself starts, so this product cannot use it and the card says it cannot use the WorkBuddy login (if you previously set WorkBuddy's location on the card, click **Restore auto-detect** after installing the standalone CLI; if you set `CODEBUDDY_BIN`, change or remove it and restart). Older desktop versions whose login can still be shared are detected directly; on Windows, an install on another drive or in a custom folder is also found through the installed-programs registry or a running WorkBuddy. If WorkBuddy still is not found (the card shows "not installed"), open WorkBuddy and click **Recheck**, or enter its installation folder on the WorkBuddy card, or set `CODEBUDDY_BIN` before starting.
 - **Model API**: open **Connect AI → API access**, choose a provider, enter the API base URL, model name, and key, then click **Test and save**.
 
 If the local status is unclear, run `scripts/doctor` (or `scripts\doctor.ps1` on Windows) for an actionable diagnosis.
@@ -282,7 +283,7 @@ If the local status is unclear, run `scripts/doctor` (or `scripts\doctor.ps1` on
 <details>
 <summary>Connection details, tool permissions, and LAN access</summary>
 
-- Each research stage is a separate session with access only to five controlled Vibe Research tools (list files, read files, deterministic calculation, write the stage output, write the report); every built-in tool of the subscription CLIs is disabled. The product runs the completion check, identically for all four AI sources.
+- Each research stage is a separate session with access only to five controlled tools (list files, read files, deterministic calculation, write the stage output, write the report); every built-in tool of the subscription CLIs is disabled. The product runs the completion check, identically for all four AI sources.
 - Chat, research, debate, and backtesting in the interface all let the AI use the web and the product's tools. API callers can still send `executionMode: "direct"` for a single answer without tools; company research, bull/bear debate, and Agent-guided backtesting then fail with an error instead of silently degrading.
 - Each subscription accepts only its own subscription login (Codex accepts only a ChatGPT login; Claude accepts only a claude.ai subscription login). API-key environment variables from your shell are not passed to the CLI, so billing cannot silently switch. Research exposes only the controlled product tools; user settings and automatic memory remain off.
 - Exception: Codex reads your own global `$CODEX_HOME/AGENTS.md` (no flag can turn it off). The product sends its own instructions at a higher priority, but settings such as a name or tone in that file can still apply. The product does not load your `config.toml`.
@@ -323,7 +324,7 @@ See [model access and LAN boundaries](docs/model-access.md#5-自托管模型局�
 Windows (PowerShell or Command Prompt):
 
 ```bat
-git clone https://github.com/dapangzhou/Vibe-Research.git vibe-research-agent
+git clone <repo-url> vibe-research-agent
 cd vibe-research-agent
 scripts\setup-windows.cmd
 scripts\start.cmd
@@ -332,7 +333,7 @@ scripts\start.cmd
 macOS / Linux:
 
 ```bash
-git clone https://github.com/dapangzhou/Vibe-Research.git vibe-research-agent
+git clone <repo-url> vibe-research-agent
 cd vibe-research-agent
 scripts/setup
 scripts/start
@@ -340,7 +341,7 @@ scripts/start
 
 - Setup (`scripts/setup` or `scripts\setup-windows.cmd`) creates `.venv`, installs Node / Python dependencies, initializes the private data directory, and runs diagnostics.
 - Start (`scripts/start` or `scripts\start.cmd`) checks the installation and ports, starts the local API and the UI together, and opens [http://127.0.0.1:5930](http://127.0.0.1:5930) once both are healthy. No second terminal is needed; Ctrl+C stops both.
-- Ports: the UI defaults to 5930 and the local API to 8765. If a default port is taken by another program or reserved by the system (on Windows, Hyper-V / WSL often reserve whole port ranges), start switches to a free port, says so in the terminal, and opens the actual address. If a Vibe Research is already running, it tells you to open that one instead.
+- Ports: the UI defaults to 5930 and the local API to 8765. If a default port is taken by another program or reserved by the system (on Windows, Hyper-V / WSL often reserve whole port ranges), start switches to a free port, says so in the terminal, and opens the actual address. If a Mive Terminal is already running, it tells you to open that one instead.
   - After a switch, the model API settings and chat history under **Connect AI** need to be set up again at the new address: they live in the browser and are kept per address. The same port conflict always leads to the same replacement port, and once the default port is free again, a restart brings back the original address and settings.
   - To pin the ports: `scripts/start --port 6930 --api-port 9765` (Windows: `scripts\start.cmd -Port 6930 -ApiPort 9765`), or set `VRA_UI_PORT` / `VRA_API_PORT`. A port you choose yourself is never swapped: if it is unavailable, start stops with an error.
 - On macOS / Linux, use `scripts/start --no-open` to skip opening the browser automatically.
@@ -350,7 +351,7 @@ Deployment, interface, and maintenance notes are in [AGENTS.md](AGENTS.md) (Chin
 
 ### Portable packages (Windows / macOS)
 
-If you'd rather not install Node, Python, and Git, download the package for your computer from [Releases](https://github.com/dapangzhou/Vibe-Research/releases) (built by `.github/workflows/portable.yml` when a `v*` tag is pushed; no release has been published in this repository yet, so the Releases page is currently empty — use the source install below for now). Node and Python are included:
+If you'd rather not install Node, Python, and Git, download the package for your computer from Releases (built by `.github/workflows/portable.yml` when a `v*` tag is pushed; no release has been published in this repository yet, so the Releases page is currently empty — use the source install below for now). Node and Python are included:
 
 | Computer | Requires | Package |
 |---|---|---|
@@ -571,14 +572,97 @@ npm run build --prefix desktop
 .venv/bin/python -m pytest .agents/skills/data-access/scripts/tests -q
 ```
 
-Latest local acceptance checks (October 11, 2026, before the v2.2.1 release):
+Latest local acceptance checks (November 24, 2026, v2.2.7 + full-site audit, security hardening, unified red-up/green-down & 3-state theme, on the Seoul Linux production host):
 
-- orchestrator: `npm test` on Node 26 reported **1265 tests: 1261 passed, four Windows-only tests skipped**; typecheck passed.
+- **Security & privacy hardening**: `/auth/me` omits `admin_user` for visitors, `/product` masks host filesystem paths and raw `config_error` under proxy headers, and `vra_token` adds `; Secure` over HTTPS (guarded by `operator_boundary.test.ts`); replaced `desktop/public/og-cover.png` with a 152KB desensitized cover and removed server script paths from `close-review` footer.
+- **Unified red-up / green-down convention**: upgraded `us-market-radar` generators and migrated all 516 archived HTML reports to `data-color-conv="cn"` (`--up:#f2494b` / `--down:#1fb86e`), fixed `/radar/auto-refresh.js` archive asset URL, and folded consecutive identical after-hours/closed snapshots into `<details>` groups on `/radar/`.
+- **Synced 3-state theme & unified static topbar**: SPA (`Layout.tsx` desktop 3-way control + mobile cycle), static reports (`report-theme.js` / `news-theme.js`), and `/xuanxue/` (new Ink Jade dark palette) share `vr-theme` (`system` / `light` / `dark`, keeping `"system"` out of `localStorage` and listening to OS & cross-tab changes); upgraded `.report-nav` sticky 5-site switcher, docked `✦ AI 解读` into the bar, and fixed the `e.nativeEvent.isComposing` Enter-submit bug with IME composition guards.
+- **Verification**: `desktop` **470/470**, backend **1422 tests (1414 pass, 8 skipped, 0 fail)**, `build-frontend.sh` + nginx reload + API service restart exit 0; all 13 public routes HTTP 200, API desensitization & `/api/chat/stream` live smoke passed, and headless Chrome re-verification across desktop and 390px mobile confirmed 0 console errors and clean screenshots. Backups live under `.local/backups/optimize-20261124/`, `sh:~/ashare-monitor/backups/optimize-20261124/`, and `/opt/xuanxue-src/.backups/optimize-20261124/`.
+
+Previous local acceptance checks (November 14, 2026, v2.2.7 + further relaxation of web-AI limits, on the Seoul Linux production host):
+
+- **Length**: typed-question cap 12000->24000 chars (`MAX_QUESTION`); whole message incl. page context 128000->256000 (`MAX_WITH_PAGE` and `MAX_MESSAGE_CAP` in sync); request-body cap 512KB->2MB (`CHAT_MAX_BODY`).
+- **Timeout**: ordinary chat default 180s->300s (`TURN_TIMEOUT_MS`); light chat / model-direct 300s->600s (the Agent path was already 600s).
+- **History**: session keeps 24->40 turns (`HISTORY_TURNS`); per-turn history truncation 16000->32000 chars; session total 200->400 (`MAX_TURNS`); frontend persisted history 40->80 entries (`MAX_PERSISTED`).
+- **Tools**: per-turn tool calls 30->60 (`MAX_TOOL_CALLS_PER_TURN`); single tool result 120k->240k chars (`MAX_TOOL_RESULT_CHARS`); tool-loop soft budget 60s->180s and share-of-timeout 0.6->0.8.
+- **Quota**: env daily `VRA_AI_DAILY_LIMIT_PER_IP` / `VRA_AI_DAILY_LIMIT_TOTAL` set to 0 (unlimited). **Kept**: data-source fetch quota (external-account protection, not an AI-output limit) and honesty / safety guards (no fabrication, source cross-check, no return promises).
+- Tests: backend full suite **1421 tests: 1413 pass, 8 skipped, 0 fail**; desktop **470/470**; typecheck and production build exit 0. Updated three old-cap assertions with the behavior change (`light_chat` timeout/cap, `assistant_tools` oversize result, `chat` default deadline).
+- Live measurement: `ai.quota.limits` = {per_ip:0, total:0}; a 24001-char question returns "question must be 1-24000 chars" (new cap enforced); a 13000-char question (over the old 12000 cap) returns a normal answer; real-browser 2/2 (composer has no maxLength hard limit and accepts 13000 chars; home streaming regression delta>=1); 6 pages / directories return 200.
+- Rollback: `.local/backups/relax-more-20261114-175724/` (chat/page_context/assistant_bridge/light_chat/service/api/useAiChat/light_chat.test and env backup).
+
+Previous-round local acceptance checks (November 14, 2026, v2.2.7 + admin-data optimization, on the Seoul Linux production host):
+
+- **Performance (server-side snapshot cache)**: `/admin/dashboard` gained a 30-second snapshot cache keyed by days plus in-flight request coalescing (`collectAdminDashboardCached`), so multiple tabs / admins / the 60s auto-refresh share one aggregation. It returns `cache:{cached,age_sec,ttl_sec}` and the UI shows "server cache hit / fresh aggregation". Same-message measurement: 30-day cold aggregation 1.46s -> cache hit 0.005s. Tests still call the uncached `collectAdminDashboard`.
+- **New "Ops patrol" section (ops)**: latest generation time / age / stale threshold for the four static report families (global news / US radar / close review / A-share intraday); A-share intraday is generated on the Shanghai host and is marked "remote" (not counted locally); divination factor refresh freshness (threshold accounts for weekends); latest backup count and age; TLS certificate expiry (loopback TLS handshake reads the peer cert with normal verification kept; on failure it honestly shows missing). Stale reports / old backups / expiring cert (<=14d warn, <=7d critical) feed the auto-check observations (`ops_*`), and the "patrol" nav item carries an alert count.
+- **New exports**: the visitor table exports CSV under the current filter / sort (BOM to avoid Excel mojibake, comma/quote escaping, geo flattened); the whole dashboard exports JSON. Both are browser-side downloads; no new server endpoint.
+- **Feature optimization (research drill-down)**: recent runs gained a status filter (all / complete / incomplete / failed / stale) and a direct evidence-viewer link (`/runs/:id/viewer`, via the admin-cookie read-only whitelist).
+- **Architecture boundary**: Core (orchestrator) returns neutral keys and neutral alert wording; the Chinese display names of report families live in the vertical page (`OPS_REPORT_LABEL`), keeping the Core-purity ratchet at zero added industry words.
+- Tests: backend full suite **1421 tests: 1413 pass, 8 skipped, 0 fail**; desktop **471/471**; both typechecks and the production build exit 0; after restart all 10 pages / directories return 200. Added `admin_ops_cache.test.ts` (8: cache hit / per-days isolation / clear reset / concurrency coalescing / ops-alert pure function / cert grading) and 4 `admin_page.test.ts` cases (CSV escaping+BOM / age formatting / ops section mapping / new UI controls).
+- Real-browser (Chrome) acceptance **15/15**: ops panel four families + remote marker + backups + cert days; CSV (BOM+header verified) and JSON (with ops/cache) actually download; run filter clickable and viewer hrefs match `/runs/:id/viewer`; cache indicator visible; no horizontal overflow at 390px.
+- Rollback: `.local/backups/admin-opt-20261114-132823/` (admin_dashboard.ts / api.ts / Admin.tsx / lib/admin.ts and the three test files).
+
+Earlier-round local acceptance checks (November 14, 2026, v2.2.7 + original-author information cleanup, on the Seoul Linux production host):
+
+- **Cleanup scope (author information visible or fetchable by site visitors, two places)**: (1) Update channel - the three constants in backend `update_check.ts` pointed at the upstream repository and was subsequently switched to self-hosted. The "see what changed" external link was removed entirely from the top update banner and the Settings update-notice card (version text and upgrade steps remain). This deployment additionally sets `VRA_UPDATE_CHECK=0` to stop network checks, and the cached upstream release info in `.local/update.json` was cleared. (2) Divination knowledge base - the publicly fetchable `xuanxue/yijing_kb.json` contained links to an external compiler repository (classicsSources and the Shuogua sourceUrl); the source chain `/opt/xuanxue-src/_ref/build_classics.js` was edited, rebuilt and republished to site/, public/ and dist/ (including .gz/.br). Source wording now reads "received text of the Zhou Yi Ten Wings (public-domain classical commentary)" plus the Chinese Wikisource verification source.
+- **Kept unchanged**: third-party library license notices (Meta / Remix / Baidu / Microsoft, legally required); same-name people in news content (cricketer Simon Harmer), the source name "开源中国", stock names "新开源 / 恒拓开源"; upstream historical attribution in repository docs - none of these are website-presented content.
+- **Ratchets**: `ui_boundary.test.ts` gained "site carries no original-author identifiers", a full-text scan of desktop/src, public and dist (historical author identifiers and contact links); `update_notice.test.ts` gained "update notice carries no external release-page link", and the old external-link rel assertion was updated with the behavior change to "no external link at all".
+- Tests: backend full suite **1413 tests: 1405 pass, 8 skipped, 0 fail**; desktop **467/467**; both typechecks and the production build exit 0; after restarting the API, all 9 pages / directories return 200.
+- Real-browser (Chrome) acceptance **13/13**: after admin login the Settings update-notice card shows "disabled via environment variable VRA_UPDATE_CHECK=0, no network checks", its checkbox is disabled, the page has no github external link and no "see what changed"; the learn page today card renders; the divination pick cards show hexagram text and no visible "open-iching"; the live KB has no external author links, classics and all 15 cases intact, .gz/.br match the source; the home page shows no update banner and AI answers still stream (SSE deltas arriving in batches).
+- Field-by-field diff of the KB before/after rebuild shows only 4 differences (source name / source URL / build timestamp); all 64 hexagram line texts, commentaries, cases and scores are untouched.
+- Rollback: `.local/backups/author-clean-20261114-124818/` (env backup, update.json, changed backend/frontend files, xuanxue source chain and the three published copies).
+- **Follow-up revision (same day 2026-11-14, deployer decision: keep the update channel)**: item 1 (update channel) of the cleanup scope above is **reverted** per the deployer: the update channel was temporarily pointed to the upstream repository in an earlier revision. Restored the three `update_check.ts` constants and the "see what changed" external link in the top banner / settings card, and removed `VRA_UPDATE_CHECK=0` to re-enable network checks (`.local/update.json` repopulated on next check). **The divination knowledge-base cleanup (item 2) is retained unchanged.** The author ratchet was narrowed to guard only the knowledge-base compiler links (external compiler links) and "contact author" in frontend / static / build artifacts; it no longer constrains the backend update channel's runtime reference to upstream. Re-verified: backend 1421 tests 1413 pass 8 skipped 0 fail, desktop 470/470, typecheck and build exit 0; update API `env_disabled:false`, `latest.url` pointed to an external release link; real-browser 4/4 (settings card no longer shows env-disabled, checkbox clickable); KB still free of external author links. Rollback backup remains `.local/backups/author-clean-20261114-124818/` (this revision restored the five update-channel files from it).
+- Side observation (unchanged, left to the deployer): `og-cover.png` is a product share image containing a screenshot of real watchlist / holdings, publicly visible.
+
+Older-round local acceptance checks (November 14, 2026, v2.2.7 + site-wide AI streaming customization, on the Seoul Linux production host):
+
+- **Site-wide streaming AI output**: new `/api/chat/stream` SSE channel (same auth / daily quota / report recall / gate rules as `/chat`; delta / thinking / tool / done / error events, 5 s heartbeat, `X-Accel-Buffering: no`); transport-level `chatCompletionStream` handles SSE framing, tool_calls assembled across deltas, optional `[DONE]`, and whole-JSON fallback for endpoints without streaming. Every frontend AI entry now streams: home chat, bottom console, per-page drawer (takeover restores already-streamed text), news digests, daily review, note reflection audit, and all six divination picker entries; thinking / tool progress is visible and the streaming cursor clears on completion. Legacy `/chat` and senders without delta callbacks behave exactly as before.
+- **New "AI interpret" panel on all four static report families** (global news / US radar / A-share intraday / close review, including every archived page): mounted via the shared `report-theme.js`, reads the page title and body as context, three quick questions plus free follow-ups (carrying a recent Q&A excerpt), streamed rendering; light / dark follows the report theme. The radar archive-index generator (`us-market-radar/server/publish.py`) gained the unified shell (back link + theme + AI) and was republished, so `/radar/` now matches the other three families.
+- **Private-deployment restriction relaxation**: new `VRA_AI_NUMBER_GATE=off` switch (set on this site; report / debate number checks unaffected) stops prompting the model to self-censor numbers; typed-question limit 4000→12000 chars, whole-message limit 64000→128000 chars (request body cap raised to 512 KB accordingly); direct / light chat timeout 120 s→300 s; divination / digest / review prompts now allow directional judgments while keeping verbatim citation, no fabrication, no return promises, and the "divination scores have no predictive power" honesty premise. Redline semantics unchanged: deployments with the redline on never receive live deltas, only the final gated reply.
+- **Faster chat answers (user-visible "deep thinking" switch, same round)**: a visible switch in the composer (shared by home chat / bottom console / per-page drawer), in the report AI panel header, and in the divination page tab bar; preference key `vr-ai-thinking` shared site-wide, **default ON** (the deployment never turns thinking off for the user). When off, requests carry `thinking:"off"`. Precedence: explicit per-request choice > deployment default (`VRA_AI_THINKING`, tool-free Q&A only) > on; invalid values return `bad_thinking` without sending. Quality guards: with the deployment default off, tool-using Agents still keep thinking (thinking-off was caught trusting a "Saturday close" spam post); when the user explicitly switches off, the Agent respects it (informed choice) and the switch subtitle states "source scrutiny reduced"; the Agent prompt gained a web-source cross-check discipline. With the switch off, same-message site-level long-context time-to-first-token 11.5 s/13.8 s → 3.6 s/3.1 s, whole turn 20.0 s/21.1 s → 8.6 s/7.7 s; after restoring default ON, the trap question re-verified the Agent answers "Saturday closed, last trading day Friday closed 3634.35" (209 thinking events). Strict endpoints returning 400 for the thinking field get one automatic retry without it. Connection reuse measured at ~70 ms per handshake — not worth touching the audited network guard, explicitly not done.
+- Tests: full backend suite **1412 tests: 1404 passed, eight skipped (physical-Windows-only), zero failed**; desktop **466/466**; frontend and backend typechecks and the production build passed. Added twelve `chat_stream.test.ts` regressions (SSE deltas / reasoning / tool-call assembly / missing DONE / whole-JSON fallback / error semantics / redline-gated passthrough / number-gate switch / thinking-switch precedence with 400 fallback / invalid thinking value rejected / API-level SSE shape and auth) and three `thinking_pref.test.ts` tests (default on / storage-denied falls back to quality / composer switch rendering); length-boundary, light-chat timeout, number-gate and send-path ratchets updated with the behavior change (boundaries read from the constants); Core-purity wording uses non-industry terms.
+- Post-deploy automated checks: /health reports 2.2.7 and /update reports up to date; all seven pages (home, admin, four report families, divination picker) return 200. Public-URL SSE smoke: direct mode 33 deltas, first at 5.0 s / last at 6.1 s (proving incremental delivery, not a buffered whole); agent mode 21 deltas + 193 thinking events + 22 tool events with a real data-backed answer; legacy /chat replied in 2.4 s.
+- Real-browser (Chrome) acceptance **10/10**: home chat streams (0→140 chars over 4.2 s); radar archive index shows the unified shell (light default + back link); radar AI panel streams an interpretation (74 samples, 3188 chars over 61.8 s, including a visible "deep thinking" state during the long reasoning phase) and streams follow-ups; close-review AI entry present; divination AI comparison streams (54 samples, 2271 chars); at 390 px the panel has no horizontal overflow (366 px wide) and the smallest text is 12.5 px. Second-round switch acceptance **13/13**: all three switches default on, toggleable, request-body thinking field follows the switch (off/on each evidenced), cross-page preference sync and persistence, no 390 px overflow with the switches added; default-on same-message time-to-first-token 10.7 s (193 thinking events), report panel first content 4.1 s with thinking switched off.
+- Not rerun this round: physical Windows, all external data endpoints, complete research workflows. Debate / guided tools are structured stage artifacts (not chat prose) and keep stage-level delivery.
+- Rollback path: `.local/backups/ai-stream-20261114-095752/` holds every affected pre-change file plus the env backup — restore the files, drop the `VRA_AI_NUMBER_GATE` line, restart the API and rebuild the frontend; divination source backup lives in `/opt/xuanxue-src/.backups/ai-stream-20261114/`.
+
+Previous local acceptance checks (November 14, 2026, v2.2.7, on the Seoul Linux production host):
+
+- Synced the five upstream v2.2.7 fixes (#59: CodeBuddy large output now goes to a temp file; standalone CLI no longer forced onto the WorkBuddy lite bundle; --port 0 when supported; run-page CSP allows same-site navigation; agent temp workspaces removed on service stop). Site-specific customizations and the admin dashboard are unchanged. Upstream patches were applied per file (manual / three-way), not via a whole-repo pull.
+- Full backend suite: **1400 tests: 1392 passed, eight skipped (physical-Windows-only), zero failed**; frontend and backend typechecks passed. No frontend source changes this round, so no frontend rebuild (the version is read at runtime from orchestrator/package.json).
+- All seven new upstream regression tests pass: complete answers after a 300 KB write followed by immediate exit (CodeBuddy/Claude), the 4 MB cap still enforced, no lite bundle on standalone CLIs, both --port help variants, run-page CSP allowing same-site navigation without scripts, and temp-workspace removal on SIGTERM.
+- Post-deploy automated checks: /health reports 2.2.7 and /update reports up to date; all seven pages (home, admin, four report pages, divination stock picker) return 200; the site AI smoke test (/chat, direct mode) replied normally in 4.6 s; the live /ui CSP now includes allow-same-origin while still forbidding scripts.
+- Also fixed four pre-existing test failures unrelated to the upgrade (baseline separated against the pre-upgrade snapshot first): archived and removed 26 macOS ._ metadata junk files (NUL/UTF-8 hygiene); made the admin_dashboard API fixture dates dynamic (the fixed dates had slid out of the days=7 window); updated the ui_boundary assertions to the 2026-11-02 non-blocking-first-paint behavior change and added ratchets.
+- Not rerun this round: physical Windows, all external data endpoints, complete research workflows; no real CodeBuddy subscription environment (also unverified in the upstream release record).
+
+Previous release's local acceptance checks (October 31, 2026, v2.2.6, on macOS; historical record, excluded from this round's acceptance counts):
+
+- Synced upstream v2.2.5 (#56: bundled WorkBuddy CLI cannot borrow the login) and v2.2.6 (garbled legacy data fetches on Chinese Windows); this deployment's site-specific customizations and admin dashboard are unchanged.
+- Full backend suite: **1374 tests: 1366 passed, eight skipped (physical-Windows-only), zero failed**; desktop: **432/432**; frontend and backend typechecks passed; production build passed. The counts are higher than upstream's release record because of site-only features and admin dashboard tests.
+- The new regressions are active: #56 cases for tokenless accounts, empty accounts, symlinks and login loss mid-conversation all pass; legacy fetches emit UTF-8 through a `PYTHONIOENCODING=gbk` pipe, and Chinese titles parse correctly.
+- Physical Windows, all external data endpoints, and complete research workflows were not rerun this round; behaviour boundaries of the two upstream fixes follow upstream release records.
+
+Previous release's local acceptance checks (October 26, 2026, v2.2.4, on macOS; historical record, excluded from this round's acceptance counts):
+
+- Full backend suite: **1289 tests: 1281 passed, eight skipped, zero failed**; desktop: **351/351**; frontend and backend typechecks passed.
+- The #56 fix had two independent GPT-6.1 Sol reviews. The two P2 findings from the first round were fixed, and the follow-up review found no issues. Six regression tests were added. Fake CLIs reproduced the case where the standalone CLI was logged out and the bundled CLI was logged in: before the fix, it reported no login; after the fix, it connected through the bundled CLI.
+- Local Python tests, external data endpoints, complete research workflows, and physical Windows hardware were not rerun this round. Python tests run in CI. The #56 fix was not retested with a real logged-in WorkBuddy account.
+
+Historical local acceptance checks (October 23, 2026, v2.2.3, on macOS; excluded from this round's acceptance counts):
+
+- Official WorkBuddy desktop CLI **2.161.0**: the production login probe returned `ready`, and one real minimal conversation with no tools returned `WB2161_OK` in about 6.8 seconds. The old bundled CLI 2.137.1 and the exact standalone npm CLI version 2.161.0 also returned `ready`. The real account responses included a token; the tokenless structure is covered by a controlled CLI through the production entry points, not by a real tokenless account test.
+- Adapter file: **57 tests: 54 passed, three physical-Windows tests skipped**. The first full backend run reported **1280 tests: 1271 passed, eight skipped, one failed**. The only failure was a temporary `[Unreleased]` heading conflicting with the version-consistency check; that test passed on its own after the heading was corrected. The version-consistency check also passed after the v2.2.3 version update; the full backend suite was not rerun.
+- desktop: **351/351**, with the production build passing; frontend and backend typechecks passed. All three independent GPT-6.1 Sol reviews of the compatibility fix returned PASS, with no new or worsened P1/P2/P3 findings. See the [CLI 2.161.0 compatibility report](docs/workbuddy-cli-2.161.0-compatibility-2026-10-23.md) (Chinese) for evidence.
+- Python, every external data endpoint, complete research workflows, and physical Windows hardware were not rerun this round. The older checks and business runs below are historical evidence only.
+
+Historical local acceptance checks (October 18, 2026, before the v2.2.2 release, on macOS; excluded from this round's acceptance counts):
+
+- orchestrator: `npm test` on Node 26 reported **1275 tests: 1266 passed, eight Windows-only tests skipped**; one timing-sensitive test timed out while the machine was under heavy load, and its file passed in full when rerun on its own; typecheck passed.
 - desktop: **351/351**, with typecheck and production build passing (the build prints only Vite's chunk-size notice); Python (calculation library 311, backtest 583, data scripts 580): **1474/1474**; mypy passed on 106 files.
-- Report number check: rerun against nine local historical reports, nothing was masked; randomly made-up numbers were wrongly accepted as sourced 11 times out of 2,700 (0.41%).
-- Two independent read-only code audits before the v2.2.0 release (Codex 6.1 Sol and Opus 5.5): 11 real issues after de-duplication, all fixed. The four fixes in v2.2.1 came from the release audit when Vibe AStock merged v2.2.0; the fix patch then got its own independent review (Opus 5.5), and all six issues it found were fixed. Every fix has a reverse check (undo the fix and the test must fail).
+- Report number check (done before the v2.2.1 release; v2.2.2 did not change that part): rerun against nine local historical reports, nothing was masked; randomly made-up numbers were wrongly accepted as sourced 11 times out of 2,700 (0.41%).
+- Two independent read-only code audits before the v2.2.0 release (Codex 6.1 Sol and Opus 5.5): 11 real issues after de-duplication, all fixed. The four fixes in v2.2.1 came from the release audit when Vibe AStock merged v2.2.0; the fix patch then got its own independent review (Opus 5.5), and all six issues it found were fixed. The Windows fixes ported back in v2.2.2 were audited before the Vibe AStock v2.1.1 release (Codex 6.1 Sol); the ported patch got another audit (Codex 6.1 Sol), which found that private-file lockdown missed deny rules and the file owner, and a review of that fix patch found no new serious or moderate issues. Every fix has a reverse check (undo the fix and the test must fail).
+- v2.2.2 fixes Windows problems, but no Windows hardware was available: the Windows-specific tests run only on GitHub's Windows runner (which runs as administrator), and all five private-file tests actually ran there; lockdown when not running as administrator, real launches of npm-installed Claude Code / CodeBuddy, the 5-second cancel confirmation and the delete retries were not tested; the flashing-window fix (hiding child-process windows) has no test that can check it and was not tried on Windows.
 - The backtest page was run once for real with a Claude Code subscription in the previous release (v2.1.0: an equal-weight Kweichow Moutai + CATL portfolio, 2019–2025 moving-average crossover, vs. the CSI 300). v2.2.0 changed end-of-backtest settlement; that is covered by tests and was not rerun live.
-- Live research runs with the three subscriptions are listed in the v2.0.0 entry of the [CHANGELOG](CHANGELOG.md). This round did not rerun every external data endpoint or physical Windows hardware.
+- Live research runs with the three subscriptions are listed in the v2.0.0 entry of the [CHANGELOG](CHANGELOG.md). That round did not rerun every external data endpoint or physical Windows hardware.
 - Historical business validation remains in [M40 acceptance](docs/发布候选与隐私验收_M40_2026-09-07.md) (Chinese), not as full business acceptance of this revision.
 
 Project rule: test each completed component; for significant changes, run one independent review (Opus 5), verify every
@@ -594,7 +678,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 The baseline is the v1.2.0 release notes (historical). All changes are listed in the [CHANGELOG](CHANGELOG.md).
 
-| Area | v1.2.0 | v2.2.1 |
+| Area | v1.2.0 | v2.2.7 |
 |---|---|---|
 | AI foundation | Bundled Codex Harness (Codex SDK 0.153.4) | No longer bundled; the three subscriptions call the official CLIs on the user's machine, and model APIs go straight to Chat Completions |
 | Codex subscription | Product-specific login (`.local/codex-home`) | The user's own Codex CLI signed in with `codex login` (ChatGPT account), on equal footing with Claude Code and WorkBuddy |
@@ -621,4 +705,4 @@ and compliance with each data source's terms.
 
 This repository is licensed under the [MIT License](LICENSE).
 
-**Author:** [@dapangzhou](https://github.com/dapangzhou)
+**Brand:** Mive Terminal (https://mive.top)

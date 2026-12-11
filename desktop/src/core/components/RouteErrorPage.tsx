@@ -8,6 +8,17 @@ export function RouteErrorPage() {
   const heading = useRef<HTMLHeadingElement>(null);
   const notFound = isRouteErrorResponse(error) && error.status === 404;
   useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    const prevTitle = document.title;
+    const meta = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    const prevRobots = meta?.getAttribute("content") ?? null;
+    document.title = `${notFound ? "页面不存在" : "页面暂时无法显示"} · Mive Terminal`;
+    if (meta) meta.setAttribute("content", "noindex,follow");
+    return () => {
+      document.title = prevTitle;
+      if (meta && prevRobots !== null) meta.setAttribute("content", prevRobots);
+    };
+  }, [notFound]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">

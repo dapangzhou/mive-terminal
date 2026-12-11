@@ -342,7 +342,7 @@ export async function runStartup(
 
     const url = access ? `${uiBase}/?access=${access.token}` : uiBase;
     if (access) console.log(remoteLinkLines(access, args.publicUrl, args.rotateAccess, ports.ui).join("\n"));
-    else console.log(`\nVibe Research 已启动:${url}\n按 Ctrl+C 关闭。`);
+    else console.log(`\nMive Terminal 已启动:${url}\n按 Ctrl+C 关闭。`);
     if (args.openBrowser) openBrowser(url);
     const stopOutcome = await shutdown.wait;
     if (stopOutcome.kind === "child_exit") throw new Error(stopOutcome.message);
@@ -360,7 +360,7 @@ export function remoteLinkLines({ token, source }: AccessToken, publicUrl: strin
   const link = (base: string) => `${base}/?access=${token}`;
   const lines = [
     "",
-    `Vibe Research 已启动（远程访问模式）。按 Ctrl+C 关闭。`,
+    `Mive Terminal 已启动（远程访问模式）。按 Ctrl+C 关闭。`,
     `本机打开：${link(`http://127.0.0.1:${uiPort}`)}`,
     publicUrl
       ? `发给使用者的链接：${link(publicUrl)}`

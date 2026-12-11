@@ -6,6 +6,7 @@ import { noRemoteImages } from "../../../../core/ai/noRemoteImages";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { deleteNote, type Note } from "@/lib/notes";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
+import { isSignedInRole, useAuth } from "@/lib/auth";
 import { maskPrivateText } from "@/lib/privacy";
 import { cnDateTime } from "@/lib/time";
 
@@ -16,12 +17,14 @@ export function ReportHistory({ kind, notes, onChange }: { kind: string; notes: 
   const [error, setError] = useState("");
   // 隐私模式：标题和报告里自己的股数、金额只在屏幕上遮（审计第三轮 C2）
   const { on: hide } = usePrivacyMode();
+  const auth = useAuth();
   const shown = (t: string) => (hide ? maskPrivateText(t) : t);
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return notes.filter((n) => n.kind === kind && (!q || `${n.title}\n${n.content}`.toLowerCase().includes(q)));
   }, [kind, notes, query]);
   const stamp = (ts: number) => cnDateTime(ts);
+  if (!auth.ready || !isSignedInRole(auth.role)) return null;
 
   return (
     <section className="space-y-3 pt-2">
@@ -51,14 +54,14 @@ export function ReportHistory({ kind, notes, onChange }: { kind: string; notes: 
                   <button onClick={() => setOpenId(open ? null : n.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                     {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{shown(n.title)}</span>
-                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground/70">{stamp(n.ts)}</span>
+                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{stamp(n.ts)}</span>
                   </button>
                   <button disabled={deleting === n.id} onClick={async () => {
                     setDeleting(n.id); setError("");
                     try { onChange(await deleteNote(n.id)); }
                     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
                     finally { setDeleting(null); }
-                  }} className="text-muted-foreground/60 hover:text-destructive disabled:opacity-40" title="删除这份记录">
+                  }} className="text-muted-foreground hover:text-destructive disabled:opacity-40" title="删除这份记录">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>

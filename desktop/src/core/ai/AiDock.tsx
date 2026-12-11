@@ -1,66 +1,70 @@
 /**
  * 固定在右上角的 AI 入口 —— **每一页都有**，点开就聊这一页。
  *
- * 以前是每个页面各挂一个「问 AI」按钮：只有想起来加的那五页有，其余七页没有。
- * 现在按钮由外壳渲染一份、位置固定，页面只负责**登记自己的上下文**（见 pageContext.tsx）。
- *
  * 🔴 这是 Core：它不认识任何行业。文案、免责声明、回答下面挂什么按钮、怎么连后端，
  *    全部由垂类通过 props 注入。换个行业只换注入的那一份。
- *
- * 对话本身的正确性（半截回答 / 换页竞态 / 后端 session 归属）在 `useAiChat` 里，
- * **与底部控制台共用同一份** —— 那些坑复制两遍必然有一份先坏，而且坏了看不出来。
  */
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Sparkles, Trash2, X } from "lucide-react";
+import { Download, Maximize2, Minimize2, Sparkles, Trash2, X } from "lucide-react";
 
 import { cn } from "../lib/cn";
-import { AiComposer, AiMessages } from "./AiMessages";
+import { AiComposer, AiMessages, type AiModelOption, type AiModeOption } from "./AiMessages";
 import { draftFor, useAiDraftInbox, useAiWired, useCurrentAiPage } from "./pageContext";
-import { type AiSend, useAiChat } from "./useAiChat";
+import { type AiMsg, type AiSend, useAiChat } from "./useAiChat";
 
 export interface AiDockCopy {
-  /** 按钮上的字 */
   trigger: string;
-  /** 面板标题 */
   panel: string;
-  /** 输入框占位 */
   placeholder: string;
-  /** 空对话时那条说明（免责声明一类，行业相关） */
   notice: string;
-  /** 运行时身份，例如 Claude Code · 本地运行 */
   runtime?: string;
+  suggestions?: string[];
 }
 
 export interface AiDockProps {
-  /** 发一轮（session 按对话分开，见 useAiChat.sessionId） */
   send: AiSend;
-  /** 模型配好了没；没配就只显示引导 */
   configured: boolean;
   copy: AiDockCopy;
-  /** 每条回答下面挂什么（例如"存进记录"）。Core 不认识这些，垂类给 */
   renderReplyActions?: (reply: string, question: string) => ReactNode;
   renderReply?: (reply: string) => ReactNode;
-  /**
-   * 没配模型时那条引导。**由垂类渲染**，因为它要用垂类的路由组件跳设置页 ——
-   * Core 这边写个 `<a href>` 会让单页应用整页重载。
-   */
+  renderPendingCard?: (meta: unknown, msgIndex: number, patchMeta: (updater: (prev: unknown) => unknown) => void) => ReactNode;
   renderSetup?: () => ReactNode;
-  /**
-   * 显示前把文字换一下（例如隐私模式下打码）。**只改屏幕上的样子**：
-   * 发送、保存、复制用的都是原文。垂类给规则，Core 不认识里面的词。
-   */
   displayText?: (text: string) => string;
+  modes?: AiModeOption[];
+  modeId?: string;
+  onModeChange?: (id: string) => void;
+  models?: AiModelOption[];
+  modelId?: string;
+  onModelChange?: (id: string) => void;
+  followupsFor?: (msgs: AiMsg[], pageTitle?: string) => string[];
+  onExport?: (msgs: AiMsg[], title: string) => void;
 }
 
-/** 浮动按钮和外壳右上角其它按钮之间留的空 */
 const TRIGGER_GAP = 12;
 
-export function AiDock({ send, configured, copy, renderReplyActions, renderReply, renderSetup, displayText }: AiDockProps) {
+export function AiDock({
+  send,
+  configured,
+  copy,
+  renderReplyActions,
+  renderReply,
+  renderPendingCard,
+  renderSetup,
+  displayText,
+  modes,
+  modeId,
+  onModeChange,
+  models,
+  modelId,
+  onModelChange,
+  followupsFor,
+  onExport,
+}: AiDockProps) {
   const wired = useAiWired();
   const page = useCurrentAiPage();
   const [open, setOpen] = useState(false);
-  // 按钮浮在外壳顶栏的右上角。外壳按 `--ai-trigger-space`（按钮实际宽度 + 间隔）给它让位，按钮不在就是 0。
-  // 原来外壳写死让 112px:手机系统字体放大 1.3 倍时只剩 1px,再大就压住旁边的按钮;文案改长也一样。
+  const [wide, setWide] = useState(false);
+
   const triggerRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const el = triggerRef.current;
@@ -72,15 +76,13 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
     ro?.observe(el);
     return () => { ro?.disconnect(); root.style.removeProperty("--ai-trigger-space"); };
   }, []);
+
   const chat = useAiChat(page?.key ?? "", send);
-  const { abort } = chat;
   const pageKey = page?.key ?? "";
-  // 输入框里的字记在哪一页名下：换了页就不再显示上一页没发出去的字
   const [input, setInput] = useState({ key: "", text: "" });
   const text = input.key === pageKey ? input.text : "";
   const setText = useCallback((t: string) => setInput({ key: pageKey, text: t }), [pageKey]);
 
-  // 页面放进来的文字（useAiDraft）：打开面板、填进输入框，**不替用户发送**
   const [draft, takeDraft] = useAiDraftInbox();
   useEffect(() => {
     if (!draft) return;
@@ -92,21 +94,34 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
   }, [draft, pageKey, takeDraft]);
 
   const close = useCallback(() => {
-    abort();
     setOpen(false);
-  }, [abort]);
+  }, []);
 
-  /**
-   * 面板的读屏语义(2026-10-16 全检十一):它视觉上是浮层,但没有 role 时读屏
-   * 只会把它当成又一块普通内容 —— 打开后焦点也不会进去。补 `role="dialog"` +
-   * `aria-modal` + `aria-label`,打开时把焦点移进面板(键盘用户从触发按钮直接落到面板里)。
-   */
+  // 全局快捷键 Cmd+J / Ctrl+J 及命令面板自定义事件切换当前页助手抽屉
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j") {
+        if (!page) return;
+        e.preventDefault();
+        setOpen((v) => !v);
+      }
+    };
+    const onCustomToggle = () => {
+      if (page) setOpen((v) => !v);
+    };
+    window.addEventListener("keydown", onShortcut);
+    window.addEventListener("vr-ai-dock-toggle", onCustomToggle);
+    return () => {
+      window.removeEventListener("keydown", onShortcut);
+      window.removeEventListener("vr-ai-dock-toggle", onCustomToggle);
+    };
+  }, [page]);
+
   const panelRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (open) panelRef.current?.focus();
   }, [open]);
 
-  // 面板开着时 Esc 关掉（弹层的基本预期）
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -116,17 +131,15 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
     return () => window.removeEventListener("keydown", onKey);
   }, [open, close]);
 
-  // 每轮都把本页内容带上：后端那条线程是进程内的，服务重启后它什么都不记得，
-  // 而用户不会知道服务重启过 —— 带着上下文问，重启前后都答得上来。
-  // 🔴 登记了页面但上下文是空串时,**要说出来**,不能发一个裸问题:
-  //    那样模型会凭自己的知识答一段看着正常的话,而用户以为它读的是这一页的数据。
   const decorate = (q: string) => {
-    if (!page) return q;                       // 按钮本就点不动,兜底而已
+    if (!page) return q;
     const body = page.context
       ? page.context
       : "（这一页的数据还没取到 / 是空的。请如实说明看不到本页数据，不要凭一般知识作答。）";
     return `【当前页面：${page.title}】\n${body}\n\n【问题】\n${q}`;
   };
+
+  const followups = followupsFor ? followupsFor(chat.msgs, page?.title) : [];
 
   return (
     <>
@@ -138,7 +151,7 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
         aria-expanded={open}
         title={
           !wired ? "AI 入口没接上（AiPageProvider 未挂载）"
-            : page ? `${copy.trigger} · ${page.title}${page.context ? "" : "（本页数据还没取到）"}`
+            : page ? `${copy.trigger} · ${page.title}${page.context ? "" : "（本页数据还没取到）"}（⌘J / Ctrl+J）`
             : "这一页还没有可聊的内容"
         }
         className={cn(
@@ -153,14 +166,17 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
 
       {open && page && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <div className="absolute inset-0 bg-black/50" onClick={close} aria-hidden="true" />
+          <div className="ai-anim-fade absolute inset-0 bg-black/50" onClick={close} aria-hidden="true" />
           <aside
             ref={panelRef}
             role="dialog"
             aria-modal="true"
             aria-label={`${copy.panel} · ${page.title}`}
             tabIndex={-1}
-            className="ai-surface relative m-3 flex w-full max-w-md flex-col rounded-2xl overflow-hidden"
+            className={cn(
+              "ai-anim-panel-right ai-surface relative m-3 flex w-full flex-col rounded-2xl overflow-hidden transition-[max-width]",
+              wide ? "max-w-2xl" : "max-w-md",
+            )}
           >
             <div className="ai-surface-header flex items-center justify-between gap-2 border-b border-border/60 p-4">
               <div className="min-w-0">
@@ -175,14 +191,38 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
                   </span>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1.5">
+                {chat.msgs.length > 0 && onExport && (
+                  <button
+                    type="button"
+                    onClick={() => onExport(chat.msgs, page.title)}
+                    title="导出本页对话为 Markdown"
+                    aria-label="导出本页对话"
+                    className="rounded p-1 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setWide((v) => !v)}
+                  title={wide ? "收窄侧栏" : "宽屏查看"}
+                  aria-label={wide ? "收窄侧栏" : "宽屏查看"}
+                  className="hidden rounded p-1 text-muted-foreground hover:bg-muted/50 hover:text-foreground sm:inline-flex"
+                >
+                  {wide ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                </button>
                 {chat.msgs.length > 0 && (
-                  <button onClick={chat.clear} title="清空本页对话" aria-label="清空本页对话"
-                    className="text-muted-foreground hover:text-foreground">
+                  <button
+                    onClick={chat.clear}
+                    title="清空本页对话"
+                    aria-label="清空本页对话"
+                    className="rounded p-1 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                  >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 )}
-                <button onClick={close} aria-label="关闭" className="text-muted-foreground hover:text-foreground">
+                <button onClick={close} aria-label="关闭" className="rounded p-1 text-muted-foreground hover:bg-muted/50 hover:text-foreground">
                   <X className="h-4 w-4" />
                 </button>
               </div>
@@ -196,7 +236,7 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
                 <div>
                   <p className="mb-1.5 text-xs font-medium text-muted-foreground">将随提问发给 AI 的本页内容：</p>
                   <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-3 font-mono text-[11px] leading-relaxed text-muted-foreground">
-{displayText ? displayText(page.context) : page.context}
+                    {displayText ? displayText(page.context) : page.context}
                   </pre>
                 </div>
                 {renderSetup?.()}
@@ -210,9 +250,20 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
                   info={chat.info}
                   renderReply={renderReply}
                   notice={copy.notice}
-                  suggestions={page.suggestions}
+                  suggestions={page.suggestions?.length ? page.suggestions : copy.suggestions}
+                  followups={followups}
+                  suggestionStyle="tasks"
                   onPick={(x) => void chat.submit(x, decorate)}
                   renderReplyActions={renderReplyActions}
+                  renderPendingCard={
+                    renderPendingCard
+                      ? (meta, idx) => renderPendingCard(meta, idx, (up) => chat.patchPendingMeta(idx, up))
+                      : undefined
+                  }
+                  onRegenerate={() => void chat.regenerate(decorate)}
+                  onEditResend={(idx, next) => void chat.editAndResend(idx, next, decorate)}
+                  onContinue={() => void chat.continueLast(decorate)}
+                  onRetry={chat.retryLast ?? undefined}
                   displayText={displayText}
                 />
                 <AiComposer
@@ -222,6 +273,12 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
                   disabled={chat.loading}
                   onStop={chat.loading ? chat.abort : undefined}
                   onSend={(t) => void chat.submit(t, decorate)}
+                  modes={modes}
+                  modeId={modeId}
+                  onModeChange={onModeChange}
+                  models={models}
+                  modelId={modelId}
+                  onModelChange={onModelChange}
                 />
               </>
             )}

@@ -278,7 +278,15 @@ async function quoteMap(codes: string[], refresh = false): Promise<Record<string
   const canonical = [...new Set(codes.map(normalizeMarketSymbol).filter((c): c is string => c !== null))];
   const queries = canonical.map(quoteQueryOfSymbol).filter((c): c is string => c !== null);
   if (!queries.length) return {};
-  const e = await env("tx_quotes_batch", { args: { codes: queries }, refresh });
+  // 估值端点只认 A 股 6 位代码。先在本地算出来，才能和行情请求并行发出。
+  const cnCodes = [...new Set(canonical.filter((s) => marketOfSymbol(s) === "CN"))];
+  const quoteReq = env("tx_quotes_batch", { args: { codes: queries }, refresh });
+  // 🔴 估值是日级数据（端点缓存 15 分钟），不跟行情一起强制穿透：10 秒轮询每拍都真取一次上游
+  //    要多花约 1 秒，还会和行情抢带宽。两个请求并行发出，谁先回来都不影响对方结果。
+  const valuationReq = cnCodes.length
+    ? env("fuyao_valuation", { args: { codes: cnCodes.slice(0, 100) } }).catch(() => null)
+    : Promise.resolve(null);
+  const e = await quoteReq;
   const out: Record<string, Quote> = {};
   for (const r of rows(e)) {
     const symbol = symbolFromQuoteKey(r.key);
@@ -309,31 +317,32 @@ async function quoteMap(codes: string[], refresh = false): Promise<Record<string
   // 官方估值快照(同花顺;A 股才有):补 PE(MRQ) / PS(TTM) / PCF(TTM),并优先用官方 PE(TTM) / PB。
   // 🔴 取不到就**原样留着腾讯那份**(不覆盖成 null):没配 Key / 上游没回,不该把已有的数抹掉;
   //    也不让这一跳到整页失败(估值只是补充,行情才是主体)。
-  const cnCodes = [...new Set(Object.entries(out).filter(([, q]) => q.market === "CN").map(([s]) => s.replace(/^(sh|sz|bj)/, "")))];
   if (cnCodes.length) {
     try {
-      const ev = await env("fuyao_valuation", { args: { codes: cnCodes.slice(0, 100) }, refresh });
-      const official: Record<string, Record<string, number | null>> = {};
-      for (const it of ev.evidence ?? []) {
-        const field = String(it.field);
-        const tk = String(it.record_key ?? "");
-        if (!tk || !["pe_ttm", "pe_mrq", "pb_mrq", "ps_ttm", "pcf_ttm"].includes(field)) continue;
-        const v = it.value;
-        (official[tk] ??= {})[field] = typeof v === "number" ? v : null;
-      }
-      for (const [symbol, q] of Object.entries(out)) {
-        if (q.market !== "CN") continue;
-        const row = official[symbol.replace(/^(sh|sz|bj)/, "")];
-        if (!row) continue;
-        q.pe_ttm = row.pe_ttm ?? q.pe_ttm;
-        q.pe_mrq = row.pe_mrq ?? null;
-        q.pb_mrq = row.pb_mrq ?? null;
-        q.ps_ttm = row.ps_ttm ?? null;
-        q.pcf_ttm = row.pcf_ttm ?? null;
-        q.valuation_official = true;
+      const ev = await valuationReq;
+      if (ev) {
+        const official: Record<string, Record<string, number | null>> = {};
+        for (const it of ev.evidence ?? []) {
+          const field = String(it.field);
+          const tk = String(it.record_key ?? "");
+          if (!tk || !["pe_ttm", "pe_mrq", "pb_mrq", "ps_ttm", "pcf_ttm"].includes(field)) continue;
+          const v = it.value;
+          (official[tk] ??= {})[field] = typeof v === "number" ? v : null;
+        }
+        for (const [symbol, q] of Object.entries(out)) {
+          if (q.market !== "CN") continue;
+          const row = official[symbol.replace(/^(sh|sz|bj)/, "")];
+          if (!row) continue;
+          q.pe_ttm = row.pe_ttm ?? q.pe_ttm;
+          q.pe_mrq = row.pe_mrq ?? null;
+          q.pb_mrq = row.pb_mrq ?? null;
+          q.ps_ttm = row.ps_ttm ?? null;
+          q.pcf_ttm = row.pcf_ttm ?? null;
+          q.valuation_official = true;
+        }
       }
     } catch {
-      // 官方快照没配 / 没回:估值保持腾讯那份,页面照常
+      // valuationReq 已自行吞掉失败；这里只兜底合并逻辑，估值永远不影响行情。
     }
   }
   return out;

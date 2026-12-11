@@ -8,7 +8,7 @@ import sectorsData from "@/data/sectors.json";
 import { sectorSteps, sectorTabs } from "@/lib/sectorPrompts";
 
 /**
- * 产业研究 —— **列出全部板块，每个板块配分步研究提示词**（2026-10-09 Simon 定）。
+ * 产业研究 —— **列出全部板块，每个板块配分步研究提示词**。
  *
  * 🔴 板块里的内容不由我们填：填了就等于在给投资结论。我们给方法（先读研报、再按栏目逐页梳理），
  *    用户把提示词发给自己的 AI，结论由它当场查资料得出。
@@ -41,9 +41,9 @@ export function Sectors() {
             <GlassCard glow={s.hot} className="flex h-full flex-col justify-between">
               <div>
                 <div className="mb-1 flex items-center gap-2">
-                  <h3 className="text-base font-bold">{s.label}</h3>
+                  <h2 className="text-base font-bold">{s.label}</h2>
                   {s.hot && (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                       <Flame className="h-3 w-3" /> 热门
                     </span>
                   )}
@@ -61,7 +61,7 @@ export function Sectors() {
         ))}
       </div>
 
-      <p className="mt-4 text-center text-xs text-muted-foreground/60">
+      <p className="mt-4 text-center text-xs text-muted-foreground">
         共 {sectors.length} 个板块，其中 {hotCount} 个热门 · 这里只给研究方法，内容由你的 AI 查资料产出，每个数字都要写明来源
       </p>
       <Disclaimer />

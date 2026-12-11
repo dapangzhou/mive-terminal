@@ -62,6 +62,20 @@ test("破坏性与运维路由:公开请求一律 403 operator_only,本机直连
         assert.equal(j.error, "operator_only", p);
         assert.match(j.message, /部署者/, p);
       }
+      // 个人台账 / 提醒 / 研报 / 依赖台账的视图：公开访客不能读，本机直连照常
+      for (const p of ["/ledger", "/ledger/watch", "/notify", "/reports", "/reports/x/preview", "/reports/x/download",
+        "/view/calendar", "/view/verdicts", "/view/holdings", "/view/holdings_perf", "/view/abnormal", "/view/tripwires",
+        "/view/candidates", "/view/candidates?universe=watch", "/view/candidates?universe=position", "/settings/sec-contact", "/audit"]) {
+        const pub = await call(p, undefined, PUBLIC);
+        assert.equal(pub.status, 403, `${p} 应该对公开请求 403`);
+        const j = await pub.json() as { error: string };
+        assert.equal(j.error, "operator_only", p);
+      }
+      for (const [p, body] of [["/ledger/watch", { symbol: "300124" }], ["/reports", { name: "x.md", content: "" }]] as [string, unknown][]) {
+        const pub = await call(p, body, PUBLIC);
+        assert.equal(pub.status, 403, `${p} 写操作应该对公开请求 403`);
+      }
+      assert.equal((await call("/ledger")).status, 200, "本机直连仍可读台账");
       // 🔴 「现在检查」也是公开的(2026-10-16 用户报告"版本更新无法进行"):它只是查一次 GitHub +
       //    记状态,没有破坏性;加了门会让卡片把"部署者操作"读成"更新失败"
       const upd = await call("/update", { action: "check" }, PUBLIC);
@@ -140,4 +154,31 @@ test("错误文案里的绝对路径:公开请求脱敏成 <路径>,本机直连
   assert.match(src, /const publicSafe = \(req: http\.IncomingMessage, message: string\): string =>/);
   assert.match(src, /req\.headers\["x-real-ip"\] \? stripPaths\(message\) : message/);
   assert.equal((src.match(/publicSafe\(req, redact\(e\.message, 200\)\)/g) ?? []).length, 4, "413 / resume_not_found / fetch_quota 429 / 其余 400 四处都要过");
+});
+
+
+test("/auth/me 与 /product(sources) 对公开请求脱敏,HTTPS 代理下 Set-Cookie 带 Secure", async () => {
+  const t = tmpCtx();
+  try {
+    await withApi(t.ctx, async (call) => {
+      const meVisitor = await (await call("/auth/me", undefined, PUBLIC)).json() as Record<string, unknown>;
+      assert.equal(meVisitor.role, "visitor");
+      assert.equal("admin_user" in meVisitor, false, "访客态不能泄露管理员账号名");
+
+      const meAdmin = await (await call("/auth/me", undefined, { ...PUBLIC, Cookie: `vra_token=${TOKEN}` })).json() as Record<string, unknown>;
+      assert.equal(meAdmin.role, "admin");
+      assert.ok(typeof meAdmin.admin_user === "string" && meAdmin.admin_user.length > 0);
+
+      const pub = await (await call("/product", undefined, PUBLIC)).json() as { sources: string[] };
+      for (const item of pub.sources) {
+        assert.doesNotMatch(item, /^\//, `公开请求 sources 不应含绝对路径: ${item}`);
+      }
+
+      const httpsLogin = await call("/auth/login", { username: "wrong", password: "wrong" }, { ...PUBLIC, "X-Forwarded-Proto": "https" });
+      assert.equal(httpsLogin.status, 401);
+      const httpsLogout = await call("/auth/logout", {}, { ...PUBLIC, "X-Forwarded-Proto": "https" });
+      const setCookie = httpsLogout.headers.get("set-cookie") ?? "";
+      assert.match(setCookie, /; Secure\b/i, "HTTPS 下注销/登录 Cookie 应携带 Secure");
+    });
+  } finally { t.cleanup(); }
 });

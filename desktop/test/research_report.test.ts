@@ -61,6 +61,51 @@ test("研究报告区区分未校验、缺失与资料不完整，不渲染未�
       appendix: "| id | 来源 |\n| --- | --- |\n| ev-a | A |",
     } }));
     assert.doesNotMatch(invalid.split("</article>")[0], /<a /);
+    const structured = renderToStaticMarkup(createElement(ResearchReport, { result: {
+      run_id: "structured-run", availability: "ready", run_status: "complete",
+      report: "营收 [ev-bbbbbb]，利润 [ev-cccccc]，增速 [calc-dddddd]，未知 [ev-zzzzzz]。",
+      appendix: `# 报告附录 · 300124(CN)· 运行 structured-run · 状态 complete
+
+- 证据 2 条 · 计算 1 条 · 取数端点 1 个 · 数据源冲突 0 条
+
+## A. 取数账本
+
+| 端点 | 状态 | 退出码 | 耗时 ms | raw 文件 | 注入 |
+|---|---|---|---|---|---|
+| fetch_financials | ok | 0 | 2793 | 2 |  |
+
+## C. 计算 DAG(calc id → 函数 → 输出 → 输入引用)
+
+| calc id | 函数 | 输出 | 单位 | 状态 | 输入引用 |
+|---|---|---|---|---|---|
+| calc-dddddd | growth_rate | 0.1234 | 小数 | ok | ev-bbbbbb ev-cccccc |
+
+## E. 数据缺口
+
+- [estimates] em_reports:optional_skipped — 没有覆盖该股的研报
+
+## G. 证据索引(按端点 / 字段排序)
+
+| id | 端点脚本 | 字段 | 值 | 单位 | 币种 | 期间 | 来源 | 链接 | raw |
+|---|---|---|---|---|---|---|---|---|---|
+| ev-bbbbbb | akshare.stock_financial_abstract | revenue_cum | 1151369423.37 | 元 | CNY | 2026-06-30 | sina |  | raw/a |
+| ev-cccccc | akshare.stock_financial_abstract | net_profit_parent_cum | 123456789.5 | 元 | CNY | 2026-06-30 | sina |  | raw/b |`,
+    } }));
+    const article = structured.split("</article>")[0]!;
+    const articleText = article.replace(/<[^>]*>/g, "");
+    assert.match(articleText, /证据 1/); assert.match(articleText, /证据 2/); assert.match(articleText, /计算 1/);
+    assert.match(articleText, /ev-zzzzzz/);
+    assert.doesNotMatch(articleText, /ev-bbbbbb|ev-cccccc|calc-dddddd/);
+    assert.match(structured, /证据与计算附录/);
+    assert.match(structured, /2 条证据 · 1 项计算 · 1 处缺口/);
+    assert.match(structured, /role="tablist"/);
+    assert.match(structured, /<details[^>]*class="research-evidence/);
+    assert.doesNotMatch(structured, /<details[^>]*\sopen/);
+    assert.match(structured, /<tr id="reference-[^"]+structured-run-ev-bbbbbb" tabindex="-1"/);
+    const appendixText = (structured.split(/<details[^>]*class="research-evidence[^"]*"[^>]*>/)[1] ?? "").replace(/<[^>]*>/g, "");
+    assert.doesNotMatch(appendixText, /ev-[a-z]{6}|calc-[a-z]{6}/);
+    assert.match(appendixText, /营业收入\(累计\)/);
+    assert.match(appendixText, /11\.51 亿元/);
     const page = fs.readFileSync(`${root}/src/verticals/finance/pages/Research.tsx`, "utf8");
     assert.match(page, /<ResearchReport result=\{report\} \/>/);
     assert.match(page, /report\.run_id === active\.run_id/);

@@ -127,4 +127,18 @@ export default defineConfig({
     allowedHosts: remote ? true : [],
     proxy: apiProxy,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/\/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) return "vendor-react";
+          if (/\/node_modules\/lucide-react\//.test(id)) return "vendor-icons";
+          if (/\/node_modules\/(react-markdown|remark-|mdast-|hast-|micromark|unist-|vfile|property-information|comma-separated|space-separated|ccount|escape-string-regexp|markdown-table|decode-named-character-reference|character-entities)/.test(id)) return "vendor-markdown";
+          if (/\/node_modules\/(sonner|zustand|clsx|tailwind-merge)\//.test(id)) return "vendor-ui";
+          return undefined;
+        },
+      },
+    },
+  },
 });

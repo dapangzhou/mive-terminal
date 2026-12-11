@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CalendarDays, RefreshCw, SearchX } from "lucide-react";
+import { AlertTriangle, CalendarDays, SearchX } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
+import { RefreshButton } from "@/components/ui/RefreshButton";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { useUrlCsvState, useUrlState } from "@/hooks/useUrlState";
 import { backend, ApiError } from "@/lib/backend";
 import { GROUP_LABEL, KIND_META, dayLabel, groupByDate, type CalendarEvent, type CalendarResult, type EventGroup } from "@/lib/calendar";
 import { storageGet, storageSet } from "@/lib/storage";
@@ -14,16 +18,14 @@ import { useAiPage } from "../../../core/ai/pageContext";
 import { cn } from "@/lib/utils";
 import { OwnerDataNotice } from "@/components/ui/OwnerDataNotice";
 
-const BTN = "inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50";
 const GROUPS: EventGroup[] = ["company", "ledger", "macro"];
 const DAY_OPTIONS = [{ key: "7", label: "7 天" }, { key: "30", label: "30 天" }, { key: "90", label: "90 天" }] as const;
 type Days = (typeof DAY_OPTIONS)[number]["key"];
 
 /** 显示哪几类:默认公司事件 + 我的台账;宏观要自己打开(条目多,会把自选的事淹掉) */
-function readGroups(): Set<EventGroup> {
+function readGroups(): EventGroup[] {
   const raw = storageGet("vr-calendar-groups");
-  const picked = raw ? raw.split(",").filter((g): g is EventGroup => (GROUPS as string[]).includes(g)) : ["company", "ledger"] as EventGroup[];
-  return new Set(picked);
+  return raw ? raw.split(",").filter((g): g is EventGroup => (GROUPS as string[]).includes(g)) : ["company", "ledger"];
 }
 
 function EventRow({ e }: { e: CalendarEvent }) {
@@ -40,13 +42,17 @@ function EventRow({ e }: { e: CalendarEvent }) {
       </p>
       {e.detail.length > 0 && <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{e.detail.join(" · ")}</p>}
     </div>
-    <span className="shrink-0 text-[11px] leading-5 text-muted-foreground/70 sm:text-right">{e.source}{e.fetched_at && <span className="block">{shortTime(e.fetched_at)} 取</span>}</span>
+    <span className="shrink-0 text-[11px] leading-5 text-muted-foreground sm:text-right">{e.source}{e.fetched_at && <span className="block">{shortTime(e.fetched_at)} 取</span>}</span>
   </li>;
 }
 
 export function Calendar() {
-  const [days, setDays] = useState<Days>(() => (DAY_OPTIONS.some((o) => o.key === storageGet("vr-calendar-days")) ? storageGet("vr-calendar-days") as Days : "30"));
-  const [groups, setGroups] = useState<Set<EventGroup>>(readGroups);
+  // 看多少天、看哪几类都写进地址：刷新、后退、把链接发给别人时还是同一屏
+  const rememberedDays: Days = DAY_OPTIONS.some((o) => o.key === storageGet("vr-calendar-days"))
+    ? storageGet("vr-calendar-days") as Days
+    : "30";
+  const [days, setDays] = useUrlState<Days>("days", rememberedDays, ["7", "30", "90"]);
+  const [groups, setGroups] = useUrlCsvState<EventGroup>("groups", readGroups(), GROUPS);
   const [data, setData] = useState<CalendarResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -81,19 +87,18 @@ export function Calendar() {
   }, [days]);
   useEffect(() => { void load(false); }, [load]);
 
-  const toggleGroup = (g: EventGroup) => setGroups((prev) => {
-    const next = new Set(prev);
-    if (next.has(g)) next.delete(g); else next.add(g);
-    storageSet("vr-calendar-groups", [...next].join(","));
-    return next;
-  });
+  const toggleGroup = (g: EventGroup) => {
+    const next = groups.includes(g) ? groups.filter((x) => x !== g) : [...groups, g];
+    setGroups(next);
+    storageSet("vr-calendar-groups", next.join(","));
+  };
 
   // 判过 / 改回待判后两边都重取:时间轴里的裁决点和过期卡片也要跟着变(走缓存,很快)
   const afterVerdict = useCallback(() => { void loadVerdicts(false); void load(false); }, [loadVerdicts, load]);
   // 到期没判的判据在下面的「到期的判据」里逐条标记,这里只留论点、待办和过了预约日的定期报告
   const overdueOther = useMemo(() => (data?.overdue ?? []).filter((e) => e.kind !== "criterion"), [data]);
 
-  const shown = useMemo(() => (data?.events ?? []).filter((e) => groups.has(KIND_META[e.kind].group)), [data, groups]);
+  const shown = useMemo(() => (data?.events ?? []).filter((e) => groups.includes(KIND_META[e.kind].group)), [data, groups]);
   const counts = useMemo(() => Object.fromEntries(GROUPS.map((g) => [g, (data?.events ?? []).filter((e) => KIND_META[e.kind].group === g).length])) as Record<EventGroup, number>, [data]);
   const byDate = useMemo(() => groupByDate(shown), [shown]);
 
@@ -117,7 +122,7 @@ export function Calendar() {
       subtitle="自选和持仓接下来的公司事件,加上你在台账里写的裁决点、复核日和待办,排成一条时间轴。只列来源给的日期,不打分、不给买卖建议。"
       actions={<>
         <SegmentedToggle label="看多少天" value={days} options={[...DAY_OPTIONS]} onChange={(v) => { setDays(v); storageSet("vr-calendar-days", v); }} disabled={loading} />
-        <button type="button" onClick={() => { void load(true); void loadVerdicts(true); }} disabled={loading} className={BTN}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />{loading ? "取数中…" : "重新取数"}</button>
+        <RefreshButton onClick={() => { void load(true); void loadVerdicts(true); }} loading={loading} busyLabel="取数中…" />
       </>} />
 
       {/* 公开部署没有登录:自选/持仓/研报/记录/提醒都是部署者的台账,如实标注(2026-10-16 负责人决策:维持公开) */}
@@ -125,18 +130,18 @@ export function Calendar() {
 
     <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
       <span className="text-muted-foreground">显示:</span>
-      {GROUPS.map((g) => <button key={g} type="button" aria-pressed={groups.has(g)} onClick={() => toggleGroup(g)}
-        className={cn("rounded-full border px-3 py-1", groups.has(g) ? "border-primary/50 bg-primary/10 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground")}>
+      {GROUPS.map((g) => <button key={g} type="button" aria-pressed={groups.includes(g)} onClick={() => toggleGroup(g)}
+        className={cn("rounded-full border px-3 py-1", groups.includes(g) ? "border-primary/50 bg-primary/10 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground")}>
         {GROUP_LABEL[g]}{data ? ` ${counts[g]}` : ""}
       </button>)}
       {data && <span className="ml-auto text-muted-foreground/80">{data.window.from} 至 {data.window.to}(北京时间)· 自选和持仓共 {data.symbols.length} 只</span>}
     </div>
 
-    {error && <p role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/[0.06] px-3 py-2 text-xs text-destructive">{error}</p>}
+    {error && <ErrorBanner onRetry={() => { void load(true); void loadVerdicts(true); }}>{error}</ErrorBanner>}
     {!data && !error && <p role="status" className="text-sm text-muted-foreground">正在取数…第一次要逐只查,自选多时需要十几秒到半分钟。</p>}
 
     {data && <div className="space-y-5">
-      {noSymbols && <GlassCard><p className="text-sm text-muted-foreground">自选和持仓都是空的,只能显示台账里的日子{groups.has("macro") ? "和宏观日历" : ""}。可以先去 <Link to="/my-stocks?tab=watch" className="text-primary hover:underline">自选股</Link> 加几只。</p></GlassCard>}
+      {noSymbols && <GlassCard><p className="text-sm text-muted-foreground">自选和持仓都是空的,只能显示台账里的日子{groups.includes("macro") ? "和宏观日历" : ""}。可以先去 <Link to="/my-stocks?tab=watch" className="text-primary hover:underline">自选股</Link> 加几只。</p></GlassCard>}
 
       <VerdictPanel data={verdicts} error={vErr} onChanged={afterVerdict} />
 
@@ -152,7 +157,9 @@ export function Calendar() {
       <GlassCard>
         <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold"><CalendarDays className="h-4 w-4 text-primary" />时间轴</h2>
         {byDate.length === 0
-          ? <p className="py-6 text-center text-sm text-muted-foreground">{groups.size === 0 ? "上面一类都没选。" : `这 ${data.window.days} 天里,选中的几类没有查到事件。`}{data.gaps.length > 0 ? "下面有没取到的来源,不代表那几只没有事件。" : ""}</p>
+          ? <EmptyState icon={SearchX} title={groups.length === 0 ? "上面一类都没选。" : `这 ${data.window.days} 天里,选中的几类没有查到事件。`}>
+            {data.gaps.length > 0 ? "下面有没取到的来源,不代表那几只没有事件。" : ""}
+          </EmptyState>
           : <ol className="space-y-5">{byDate.map((d) => {
             const lab = dayLabel(d.date, today);
             return <li key={d.date}>
@@ -177,6 +184,6 @@ function EventInline({ e }: { e: CalendarEvent }) {
     {e.symbol && <span className="mr-1 font-medium">{e.name || e.symbol}</span>}
     <span>{e.title}</span>
     {e.detail[0] && <span className="ml-1.5 text-xs text-muted-foreground">{e.detail.join(" · ")}</span>}
-    {e.fetched_at && <span className="ml-1.5 text-[11px] text-muted-foreground/70">{e.source} · {shortTime(e.fetched_at)} 取</span>}
+    {e.fetched_at && <span className="ml-1.5 text-[11px] text-muted-foreground">{e.source} · {shortTime(e.fetched_at)} 取</span>}
   </>;
 }

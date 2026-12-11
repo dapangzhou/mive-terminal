@@ -11,8 +11,24 @@
  *    ⇒ 防线只守住三个入口里的一个，就等于没有防线。
  */
 
-/** 用户自己那一份存在这儿 */
+/** 用户自己那一份存在这儿（按已登录账号作用域隔离，兼容匿名/管理员默认键） */
 export const LLM_KEY = "vr-llm";
+let llmScope: string | null = null;
+
+export function setLlmScope(scope: string | null): void {
+  const next = scope && scope.trim() ? scope.trim() : null;
+  if (next === llmScope) return;
+  llmScope = next;
+  notifyRuntimeChanged();
+}
+
+export function getLlmScope(): string | null {
+  return llmScope;
+}
+
+export function activeLlmKey(): string {
+  return llmScope ? `${LLM_KEY}:${llmScope}` : LLM_KEY;
+}
 
 export interface LlmConfig {
   provider: string;
@@ -80,7 +96,8 @@ export interface LlmRead {
 export function readAiRuntime(): AiRuntimeRead {
   let raw: string | null;
   try {
-    raw = localStorage.getItem(LLM_KEY);
+    const key = activeLlmKey();
+    raw = key === LLM_KEY ? localStorage.getItem(LLM_KEY) : localStorage.getItem(key);
   } catch {
     return { status: "unavailable", config: null };
   }
@@ -118,9 +135,10 @@ export function loadUserLlm(): LlmConfig | null {
 
 /** 存不下时抛错 —— 静默失败会让用户以为配好了，下次打开又是空的 */
 export function saveUserLlm(cfg: LlmConfig): void {
+  const key = activeLlmKey();
   const serialized = JSON.stringify({ schemaVersion: 2, source: cfg } satisfies AiRuntimeConfig);
-  localStorage.setItem(LLM_KEY, serialized);
-  if (localStorage.getItem(LLM_KEY) !== serialized) throw new Error("AI 配置未能保存在当前浏览器，请检查存储权限后重试");
+  localStorage.setItem(key, serialized);
+  if (localStorage.getItem(key) !== serialized) throw new Error("AI 配置未能保存在当前浏览器，请检查存储权限后重试");
   notifyRuntimeChanged();
 }
 
@@ -130,8 +148,9 @@ export function saveUserLlm(cfg: LlmConfig): void {
  *    下一次提问照样被发出去 —— 界面说的和事实相反，这比报错难查得多。
  */
 export function clearUserLlm(): void {
-  localStorage.removeItem(LLM_KEY);
-  if (localStorage.getItem(LLM_KEY) !== null) throw new Error("本地存储没能删掉这条配置");
+  const key = activeLlmKey();
+  localStorage.removeItem(key);
+  if (localStorage.getItem(key) !== null) throw new Error("本地存储没能删掉这条配置");
   notifyRuntimeChanged();
 }
 

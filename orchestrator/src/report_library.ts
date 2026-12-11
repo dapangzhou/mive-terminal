@@ -20,6 +20,21 @@ import { splitPageContext } from "./page_context.ts";
 
 export const REPORT_MAX_BYTES = 25 * 1024 * 1024;
 export const REPORT_MAX_TEXT_CHARS = 1_000_000;
+
+function envLimit(name: string, fallback: number): number {
+  const raw = String(process.env[name] ?? "").trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+/** 防止公开部署被大量上传填满磁盘；两个上限都可用环境变量调大。 */
+export function reportStorageLimits(): { maxBytes: number; maxFiles: number } {
+  return {
+    maxBytes: envLimit("VRA_REPORT_STORAGE_MAX_BYTES", 2 * 1024 * 1024 * 1024),
+    maxFiles: envLimit("VRA_REPORT_MAX_FILES", 500),
+  };
+}
 export const REPORT_CONTEXT_MAX_CHARS = 12_000;
 const REPORT_ID_RE = /^[0-9a-f]{32}$/;
 // 3:主体代码提取扩到 4 / 9 开头的号段。改了提取规则就要升版本,否则旧索引里的资料永远识别不出来(Codex r25 P2)
@@ -258,7 +273,7 @@ async function mutate<T>(work: () => Promise<T>): Promise<T> {
   finally { release(); }
 }
 
-export async function addReport(dataRoot: string, input: { name: unknown; content: unknown }): Promise<ReportRecord> {
+export async function addReport(dataRoot: string, input: { name: unknown; content: unknown }, limitsOverride?: { maxBytes?: number; maxFiles?: number }): Promise<ReportRecord> {
   const name = cleanName(input.name);
   const ext = extOf(name);
   const buf = decodeBase64(input.content);
@@ -268,6 +283,21 @@ export async function addReport(dataRoot: string, input: { name: unknown; conten
     const idx = loadIndex(dataRoot);
     const existing = idx.reports.find((r) => r.sha256 === sha256);
     if (existing) return existing;
+    const baseLimits = reportStorageLimits();
+    const limits = {
+      maxBytes: limitsOverride?.maxBytes ?? baseLimits.maxBytes,
+      maxFiles: limitsOverride?.maxFiles ?? baseLimits.maxFiles,
+    };
+    const usedBytes = idx.reports.reduce((sum, r) => sum + (Number.isFinite(r.size) ? r.size : 0), 0);
+    if (idx.reports.length >= limits.maxFiles) {
+      throw new ReportLibraryError("report_storage_files_full", `资料库已有 ${idx.reports.length} 份文件，达到上限 ${limits.maxFiles}；请先删除旧资料`);
+    }
+    if (usedBytes + buf.length > limits.maxBytes) {
+      const capLabel = limits.maxBytes >= 1024 * 1024 * 1024
+        ? `${(limits.maxBytes / 1024 / 1024 / 1024).toFixed(1)}GB`
+        : `${Math.max(1, Math.round(limits.maxBytes / 1024 / 1024))}MB`;
+      throw new ReportLibraryError("report_storage_full", `资料库总容量将超过 ${capLabel}；请先删除旧资料`);
+    }
     const id = crypto.randomUUID().replace(/-/g, "");
     const file = `files/${id}${ext}`;
     const textFile = `texts/${id}.txt`;

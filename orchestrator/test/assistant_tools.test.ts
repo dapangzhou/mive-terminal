@@ -8,6 +8,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { openAssistantBridge, type AssistantTool } from "../src/assistant_bridge.ts";
 import { assistantTurn } from "../src/assistant_turn.ts";
+import { MAX_QUESTION, MAX_WITH_PAGE } from "../src/page_context.ts";
 import { assistantTools, confirmChatResearch, serviceContext, type ResearchProposal, type startResearch } from "../src/service.ts";
 import "../src/finance/register.ts";
 
@@ -49,7 +50,7 @@ test("real stdio MCP adapter lists tools and executes through the live bridge", 
 test("abort prevents tool execution, passes cancellation to active work, and oversize results are explicit", async () => {
   const controller = new AbortController();
   let called = false;
-  const bridge = await openAssistantBridge([{ name: "echo", description: "Echo", schema, run: (_, signal) => { called = true; assert.equal(signal, controller.signal); return "x".repeat(120_001); } }], controller.signal);
+  const bridge = await openAssistantBridge([{ name: "echo", description: "Echo", schema, run: (_, signal) => { called = true; assert.equal(signal, controller.signal); return "x".repeat(240_001); } }], controller.signal);
   const request = () => fetch(bridge.url + "/call", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ name: "echo", arguments: { text: "a" } }) });
   try {
     assert.equal((await (await request()).json()).isError, true);
@@ -107,7 +108,7 @@ test("assistant retains bounded same-source history, isolates changed provider a
   await assistantTurn({ ...opts, sourceKey: "b" }, { session: "history", message: "第三句" }, complete);
 });
 
-test("手打上限只管问题：页面数据多也能问，历史只记问题（每日复盘一点就报「消息须为 1–4000 字符」）", async () => {
+test("手打上限只管问题：页面数据多也能问，历史只记问题（边界随 MAX_QUESTION/MAX_WITH_PAGE 动态取）", async () => {
   const seen: { message: string; maxMessage?: number; contextText?: string }[] = [];
   const complete: Parameters<typeof assistantTurn>[2] = async (opts, req) => {
     seen.push({ message: req.message, maxMessage: opts.maxMessage, contextText: opts.contextText });
@@ -123,10 +124,10 @@ test("手打上限只管问题：页面数据多也能问，历史只记问题�
   assert.doesNotMatch(seen[1]!.contextText!, /甲甲甲/, "历史只记问题，不记整屏数据");
 
   const bad = (message: string) => assert.rejects(assistantTurn(opts, { session: "page", message }, complete), (e: Error & { code?: string }) => e.code === "bad_message");
-  await bad(`${page}\n\n【问题】\n${"问".repeat(4001)}`);
-  await bad("问".repeat(4001));
+  await bad(`${page}\n\n【问题】\n${"问".repeat(MAX_QUESTION + 1)}`);
+  await bad("问".repeat(MAX_QUESTION + 1));
   await bad(`${page}\n\n【问题】\n   `);
-  await bad(`${"甲".repeat(64_001)}\n【问题】\n短问题`);
+  await bad(`${"甲".repeat(MAX_WITH_PAGE + 1)}\n【问题】\n短问题`);
   assert.equal(seen.length, 2, "被拦下的都没发出去");
 });
 

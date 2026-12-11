@@ -167,7 +167,7 @@ function appendRequiredDisclosures(document: string, disclosures: readonly strin
 }
 
 async function ask(
-  opts: { repoRoot: string; dataRoot?: string; python?: string; signal?: AbortSignal },
+  opts: { repoRoot: string; dataRoot?: string; sessionRoot?: string; python?: string; signal?: AbortSignal },
   session: string,
   message: string,
   context: string,
@@ -209,7 +209,7 @@ async function ask(
 }
 
 export async function guidedToolTurn(
-  opts: { repoRoot: string; dataRoot?: string; python?: string; signal?: AbortSignal },
+  opts: { repoRoot: string; dataRoot?: string; sessionRoot?: string; python?: string; signal?: AbortSignal },
   req: { name: string; label: string; session: string; message: string; llm?: LlmOverride; uiArgs?: Readonly<Record<string, string | number | boolean>> },
   deps: GuidedToolDeps = { chat: chatSend, runTool: async () => { throw new Error("runTool dependency missing"); } },
 ): Promise<GuidedToolReply> {

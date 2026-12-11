@@ -54,6 +54,24 @@ test("TXT 入库后原文件、正文索引、代码标签与检索引用同时�
   assert.ok(!hit?.text.includes("texts/"), "对话只能收到命中片段，不能获得完整正文路径");
 });
 
+test("公开资料库有总容量和文件数硬上限", async () => {
+  const root = tmp();
+  const oldBytes = process.env.VRA_REPORT_STORAGE_MAX_BYTES;
+  const oldFiles = process.env.VRA_REPORT_MAX_FILES;
+  process.env.VRA_REPORT_STORAGE_MAX_BYTES = "8";
+  process.env.VRA_REPORT_MAX_FILES = "1";
+  try {
+    await addReport(root, { name: "one.txt", content: b64(Buffer.from("1234", "utf8")) });
+    await assert.rejects(
+      () => addReport(root, { name: "two.txt", content: b64(Buffer.from("5678", "utf8")) }),
+      (e: unknown) => e instanceof ReportLibraryError && e.code === "report_storage_files_full",
+    );
+  } finally {
+    if (oldBytes === undefined) delete process.env.VRA_REPORT_STORAGE_MAX_BYTES; else process.env.VRA_REPORT_STORAGE_MAX_BYTES = oldBytes;
+    if (oldFiles === undefined) delete process.env.VRA_REPORT_MAX_FILES; else process.env.VRA_REPORT_MAX_FILES = oldFiles;
+  }
+});
+
 test("PDF 真文字层可提取页码，并进入个股研究的代码召回", async () => {
   const root = tmp();
   const rec = await addReport(root, {

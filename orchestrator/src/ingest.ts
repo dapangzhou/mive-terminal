@@ -279,7 +279,7 @@ function outputSchema(kind: string): Record<string, unknown> {
 }
 
 export async function ingestFiles(
-  opts: { repoRoot: string; dataRoot?: string; llm?: LlmOverride; signal?: AbortSignal;
+  opts: { repoRoot: string; dataRoot?: string; importRoot?: string; llm?: LlmOverride; signal?: AbortSignal;
     /** 内部测试替身，不从 HTTP 接收。 */ localAgentRunner?: typeof runLocalAgent;
     /** 内部测试替身，不从 HTTP 接收。 */ apiComplete?: (req: ChatRequest) => Promise<ChatReply> },
   req: { kind: string; files: IngestFileInput[]; note?: string },
@@ -303,7 +303,7 @@ export async function ingestFiles(
     throw new IngestError(error instanceof RuntimeProviderError ? error.code : "bad_llm", error instanceof Error ? error.message : String(error));
   }
   const batch = `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(4).toString("hex")}`;
-  const dir = path.join(dataRoot, "import", batch);
+  const dir = path.join(path.resolve(opts.importRoot ?? dataRoot), "import", batch);
   fs.mkdirSync(dir, { recursive: true });
 
   // 🔴 失败就把暂存目录删掉。里面是用户的**私密截图与文本**:

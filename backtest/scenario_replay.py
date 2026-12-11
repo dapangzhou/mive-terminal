@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from backtest.loader import INDEX_BASIS, INDEX_BENCHMARKS, VibeLoader, yahoo_daily_earliest
+from backtest.loader import INDEX_BASIS, INDEX_BENCHMARKS, VibeLoader, _read_raw, _run_fetch, market_of, yahoo_daily_earliest
 from backtest.portfolio_xray import GROUPS, XrayError, _parse
 from backtest.stdio_utf8 import force_utf8_stdio
 
@@ -121,9 +121,19 @@ def _closes(code: str, start: str, end: str, out_dir: Path) -> Tuple[Optional[pd
         if got:
             break
         why = next(iter(ld.failures.values()), "没有取到价格")
-        if attempt or not any(k in why for k in BAOSTOCK_TRANSIENT):
-            return None, _plain(why), None
-        time.sleep(RETRY_SLEEP)
+        transient = any(k in why for k in BAOSTOCK_TRANSIENT)
+        if transient and attempt == 0:
+            time.sleep(RETRY_SLEEP)
+            continue
+        # 原源超时 / 登录被挤掉 / 翻页失败：腾讯前复权日线是同一只票的可用兜底。
+        # “区间内一根 bar 都没有”、代码不存在等业务错误不兜底，免得拿另一段数据掩盖参数问题。
+        if market_of(code) == "a_share" and (transient or "超时" in why):
+            try:
+                close, endpoint = _tx_closes(code, start, end, out_dir / "tx-fallback")
+                return close, None, endpoint
+            except Exception as exc:
+                return None, f"{_plain(why)}；腾讯 K 线兜底也失败：{exc}", None
+        return None, _plain(why), None
     df = next(iter(got.values()))
     prov = next(iter(ld.provenance.values()), None)
     return pd.to_numeric(df["close"], errors="coerce").dropna().astype("float64"), None, (prov.endpoint if prov else None)
@@ -136,6 +146,34 @@ def _plain(why: str) -> str:
     if "北交所仅支持" in why:
         return "北交所 2021 年 11 月才开市，这几段时期都比它早"
     return why
+
+
+def _tx_closes(code: str, start: str, end: str, out_dir: Path) -> Tuple[pd.Series, Optional[str]]:
+    """baostock 不可达时的 A 股收盘价兜底：腾讯前复权日线（事件回看只需要收盘价）。"""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    env = _run_fetch("tx_kline", code, {"period": "day", "adjust": "qfq", "start": start, "end": end},
+                     out_dir, sys.executable, 90)
+    if env.get("status") == "failed":
+        raise ValueError(env.get("note") or "腾讯 K 线返回 failed")
+    refs = list((env.get("extra") or {}).get("raw_files") or [])
+    picked = [r for r in refs if Path(r).name.startswith("extracted_")]
+    if not picked:
+        raise ValueError("腾讯 K 线没有抽取后的序列文件")
+    payload = _read_raw(out_dir, picked[-1])
+    rows = payload.get("rows") or []
+    digits = code.split(".")[0]
+    got = {str(r.get("code") or "").lower() for r in rows}
+    if not got or not any(c.endswith(digits.lower()) for c in got):
+        raise ValueError(f"要的是 {code}，腾讯返回的是 {sorted(got) or '空'}")
+    df = pd.DataFrame(rows)
+    if df.empty or "close" not in df.columns:
+        raise ValueError("腾讯 K 线没有收盘价")
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.set_index("date").sort_index()
+    close = pd.to_numeric(df["close"], errors="coerce").dropna().astype("float64")
+    if close.empty:
+        raise ValueError("腾讯 K 线收盘价为空")
+    return close, "tx_kline"
 
 
 def _benchmark(market: str, start: str, end: str, out_dir: Path) -> Tuple[Optional[pd.Series], Optional[str]]:

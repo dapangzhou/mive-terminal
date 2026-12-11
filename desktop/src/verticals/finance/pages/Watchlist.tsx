@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Loader2, Plus, X, RefreshCw, Star } from "lucide-react";
+import { ArrowRight, Loader2, Plus, Sparkles, X, Star } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { useAiPage } from "../../../core/ai/pageContext";
+import { useAiDraft, useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
-import { loadWatch, saveWatch } from "@/lib/watchlist";
+import { RefreshButton } from "@/components/ui/RefreshButton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { useUrlParam } from "@/hooks/useUrlState";
+import { useWatchState } from "@/hooks/useWatchState";
+import { hydrateWatch, loadWatch, saveWatch } from "@/lib/watchlist";
 import { currencyOfSymbol, normalizeMarketSymbol } from "@/lib/marketSymbol";
 import { backend } from "@/lib/backend";
+import { StockComparePanel } from "@/components/StockComparePanel";
+import { TripwirePanel } from "@/components/TripwirePanel";
+import { COMPARE_MAX, toggleCompareSymbol } from "@/lib/stockCompare";
 import {
   BATCH_SEARCH_MAX, codeFallback, collectPicks, matchTag, offlineItems, parseBatch, planBatch, type BatchItem,
 } from "@/lib/symbolSearch";
@@ -69,7 +76,12 @@ const saveLive = (on: boolean) => {
 
 /** `tabs`：放在页头下面的「自选 / 持仓」切换（这一页挂在「自选与持仓」里）。 */
 export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
-  const [codes, setCodes] = useState<string[]>(loadWatch);
+  // 首屏先渲染外壳、自选在后台水合：先读快照，水合完成再补上；别把“还在读”显示成“没有自选”
+  const watchState = useWatchState();
+  const putDraft = useAiDraft();
+  const [compareSymbols, setCompareSymbols] = useState<string[]>([]);
+  const [compareContext, setCompareContext] = useState("");
+  const [codes, setCodes] = useState<string[]>(() => watchState.codes.length ? watchState.codes : loadWatch());
   // 自选里哪些也在持仓里：只是个标记，取不到不影响自选本身
   const [held, setHeld] = useState<ReadonlySet<string> | null>(null);
   const [heldErr, setHeldErr] = useState(false);
@@ -83,12 +95,20 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   }, []);
   const [input, setInput] = useState("");
   const [hint, setHint] = useState<string | null>(null);
+  /** 刚移除的那只：给 10 秒撤销窗口，低风险操作不用弹确认框 */
+  const [removed, setRemoved] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [pending, setPending] = useState<BatchItem[]>([]);
   const [busy, setBusy] = useState(0);   // 正在按名称搜的个数
   const ctl = useRef<AbortController | null>(null);
   // 搜索要等好几秒，回来时按「那一刻」的列表合并，不用发起时的旧列表
   const codesRef = useRef(codes);
+  // 后台水合完成：本地还是空的才补，不覆盖用户刚做的增删
+  useEffect(() => {
+    if (!watchState.ready || codesRef.current.length || !watchState.codes.length) return;
+    codesRef.current = watchState.codes;
+    setCodes(watchState.codes);
+  }, [watchState.ready, watchState.codes]);
   useEffect(() => () => ctl.current?.abort(), []);
   // 实时行情默认**关闭**——开着会持续请求，让用户自己决定要不要开。
   const [live, setLive] = useState(loadLive);
@@ -103,13 +123,27 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
     return sortRows(codes, sort, (c, k) => col(k)?.value(c, quotes[c]),
       (c, k) => (col(k)?.byCurrency ? currencyRank(quotes[c]?.currency ?? currencyOfSymbol(c)) : null));
   }, [codes, sort, quotes]);
-  // 点哪行，下面的 K 线就画哪只；没点过默认第一行。
-  // 行情完整取过一次（成功失败都算）以后定住，免得按涨跌排着时每次刷新都换图；
-  // 按行情排着时，行情回来之前先不画（不然先画原顺序第一只、行情一到又换一只）
-  const [picked, setPicked] = useState<string | null>(null);
+  // 点哪行，下面的 K 线就画哪只；选中的那只写进地址（?symbol=），刷新、后退都还在。
+  // 没点过默认第一行；行情完整取过一次（成功失败都算）以后定住，免得按涨跌排着时每次刷新都换图。
+  const [symbolParam, setSymbolParam] = useUrlParam("symbol", { replace: false });
+  const [picked, setPicked] = useState<string | null>(() => normalizeMarketSymbol(symbolParam));
   const quotesSettled = settled !== null;
-  const current = picked && codes.includes(picked) ? picked : quotesSettled || !sort ? shown[0] ?? null : null;
-  useEffect(() => { if (quotesSettled && current && current !== picked) setPicked(current); }, [quotesSettled, current, picked]);
+  /** 地址里的股票：它是唯一事实源；行情还没回来、picked 还没跟上时也先按它画 */
+  const urlPick = normalizeMarketSymbol(symbolParam);
+  const current = picked && codes.includes(picked)
+    ? picked
+    : urlPick && codes.includes(urlPick)
+      ? urlPick
+      : quotesSettled || !sort ? shown[0] ?? null : null;
+  const pick = (c: string) => { setPicked(c); setSymbolParam(c); };
+  useEffect(() => {
+    if (urlPick && urlPick !== picked) setPicked(urlPick);
+  }, [urlPick, picked]);
+  // 默认第一行只记在页面状态里，不自动写地址；地址里出现 symbol 时以地址为准，别被默认第一行覆盖
+  useEffect(() => {
+    if (urlPick) return;
+    if (quotesSettled && current && current !== picked) setPicked(current);
+  }, [urlPick, quotesSettled, current, picked]);
 
   const toggleLive = () => {
     setLive((on) => {
@@ -185,8 +219,24 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   const remove = (c: string) => {
     const next = codesRef.current.filter((x) => x !== c);
     put(next);
-    void saveWatch(next).catch(() => put(loadWatch()));
+    setRemoved(c);
+    if (picked === c) { setPicked(null); setSymbolParam(null, { replace: true }); }
+    void saveWatch(next).catch(() => { put(loadWatch()); setRemoved(null); setHint("移除没保存上，已恢复"); });
   };
+
+  const undoRemove = () => {
+    if (!removed) return;
+    const c = removed;
+    setRemoved(null);
+    const added = commit([c]);
+    setHint(added ? `已恢复 ${c}` : `${c} 已在自选里`);
+  };
+
+  useEffect(() => {
+    if (!removed) return;
+    const t = window.setTimeout(() => setRemoved(null), 10_000);
+    return () => window.clearTimeout(t);
+  }, [removed]);
 
   const aiContext = useMemo(
     () =>
@@ -208,8 +258,10 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   useAiPage({
     key: "watchlist",
     title: "自选股",
-    context: aiContext,
-    suggestions: ["这几只里哪些估值偏高", "帮我按赛道分组看看", "各自最大的风险点是什么"],
+    context: compareContext ? `${aiContext}\n\n${compareContext}` : aiContext,
+    suggestions: compareContext
+      ? ["横向对比池里的几只谁预期差更大", "这几只里哪些估值偏高", "各自最大的风险点是什么"]
+      : ["这几只里哪些估值偏高", "帮我按赛道分组看看", "各自最大的风险点是什么"],
   });
 
   return (
@@ -221,7 +273,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
           <div className="flex items-center gap-2">
             <button
               onClick={toggleLive}
-              title={live ? "关闭自动取数" : "开启自动取数（交易时段每次请求结束后等 3 秒；上游可能延迟）"}
+              title={live ? "关闭自动取数" : "开启自动取数（交易时段每次请求结束后等 10 秒；上游可能延迟）"}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition-colors",
                 live
@@ -248,6 +300,14 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
 
       {/* 公开部署没有登录:自选/持仓/研报/记录/提醒都是部署者的台账,如实标注(2026-10-16 负责人决策:维持公开) */}
       <OwnerDataNotice what="自选股" />
+      {watchState.error && (
+        <p role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/[0.06] px-3 py-2 text-xs text-warning">
+          <span>自选台账没读出来：{watchState.error}</span>
+          <button type="button" onClick={() => void hydrateWatch().catch(() => {})} className="shrink-0 underline underline-offset-2">
+            重新读取
+          </button>
+        </p>
+      )}
       {tabs}
 
       <GlassCard className="mb-4">
@@ -274,9 +334,9 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
           </button>
         </div>
         {busy > 0 && <p className="mt-2 text-xs text-muted-foreground">正在按名称查 {busy} 个（东财限流，每个约 1 秒）…</p>}
-        {!busy && hint && <p className="mt-2 text-xs text-muted-foreground/70">{hint}</p>}
+        {!busy && hint && <p className="mt-2 text-xs text-muted-foreground">{hint}</p>}
         {!busy && notes.length > 0 && (
-          <p className="mt-1 text-[11px] leading-5 text-muted-foreground/70">识别为：{notes.join(" · ")}</p>
+          <p className="mt-1 text-[11px] leading-5 text-muted-foreground">识别为：{notes.join(" · ")}</p>
         )}
         {pending.length > 0 && (
           <div className="mt-3 space-y-1.5">
@@ -286,12 +346,12 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
               return (
                 <div key={it.query} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border/50 bg-black/10 px-2.5 py-1.5 text-xs">
                   <span className="font-medium">{it.query}</span>
-                  <span className="text-muted-foreground/70">{it.reason}</span>
+                  <span className="text-muted-foreground">{it.reason}</span>
                   {it.matches.map((m) => (
                     <button key={m.symbol} onClick={() => choose(it, m.symbol)}
                       className="rounded-md border border-border px-2 py-0.5 hover:border-primary/50 hover:text-primary">
                       {m.name} <span className="font-mono text-muted-foreground">{m.symbol}</span>{" "}
-                      <span className="text-[10px] text-muted-foreground/70">{matchTag(m)}</span>
+                      <span className="text-[10px] text-muted-foreground">{matchTag(m)}</span>
                     </button>
                   ))}
                   {code && (
@@ -301,7 +361,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                     </button>
                   )}
                   <button onClick={() => dismiss(it.query)} title="不加了" aria-label={`不加 ${it.query}`}
-                    className="ml-auto text-muted-foreground/50 hover:text-foreground">
+                    className="ml-auto text-muted-foreground hover:text-foreground">
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -313,11 +373,11 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
 
       <GlassCard glow className="mb-4">
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="flex items-center gap-1.5 font-semibold">
+          <h2 className="flex items-center gap-1.5 font-semibold">
             <Star className="h-4 w-4 text-primary" /> 自选总览
-            <span className="text-xs font-normal text-muted-foreground">（{codes.length}）</span>
-          </h3>
-          <div className="flex items-center gap-2 text-[11px] text-muted-foreground/70">
+            <span className="text-xs font-normal text-muted-foreground">（{watchState.ready || codes.length ? codes.length : "…"}）</span>
+          </h2>
+          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
             {error ? (
               <span className="text-warning">{error}</span>
             ) : (
@@ -326,7 +386,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                 {live && !polling && codes.length > 0 && (
                   <span>{isTradingHours(codes) ? "已暂停（页面未激活）" : "当前关注市场均为非交易时段"}</span>
                 )}
-                {polling && <span className="text-primary/80">自动取数 · 间隔 3 秒</span>}
+                {polling && <span className="text-primary/80">自动取数 · 间隔 10 秒</span>}
                 {updatedAt && (
                   <span className="font-mono" title="所显示价格中最早的源取数时刻；不是成交时间，上游可能延迟">
                     最早快照取数 {cnDateTime(updatedAt)}
@@ -334,25 +394,21 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                 )}
               </>
             )}
-            <button
-              onClick={refresh}
-              disabled={loading}
-              className="text-muted-foreground hover:text-primary"
-              title="立即刷新"
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-            </button>
+            <RefreshButton onClick={refresh} loading={loading} compact variant="ghost" title="立即刷新" className="p-0" />
           </div>
         </div>
-        {codes.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground/60">
-            还没有自选股，用上面的框粘贴一串代码批量添加。
-          </p>
+        {!watchState.ready && codes.length === 0 ? (
+          <p role="status" className="py-8 text-center text-sm text-muted-foreground">正在读取自选…</p>
+        ) : watchState.error && codes.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">暂时读不到自选，见上方原因；可以点「重新读取」再试。</p>
+        ) : codes.length === 0 ? (
+          <EmptyState icon={Star} title="还没有自选股">用上面的框粘贴一串代码批量添加。</EmptyState>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border/50 text-left text-xs text-muted-foreground">
+                  <th scope="col" className="w-8 px-2 py-2 font-normal"><span className="sr-only">对比</span></th>
                   {WATCH_COLS.map((x) => (
                     <SortTh key={x.key} label={x.label} k={x.key} firstDir={x.firstDir} right={x.right} sort={sort} onSort={onSort}
                       title={x.byCurrency ? `按${x.label}排序，不同币种分开排` : undefined} className="px-2 py-2 font-medium" />
@@ -367,18 +423,28 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                   // 整行可点：点哪行，下面的 K 线换成哪只。名称是个真按钮，键盘和读屏都能用（读屏会念出「已按下」）
                   return (
                     <tr key={c} aria-current={sel ? "true" : undefined} title="点一下，在下面看这只的 K 线"
-                      onClick={() => setPicked(c)}
+                      onClick={() => pick(c)}
                       className={cn("cursor-pointer border-b border-border/30 transition-colors hover:bg-muted/40",
                         sel && "bg-primary/10 shadow-[inset_2px_0_0_hsl(var(--primary))] hover:bg-primary/15")}>
+                      <td className="w-8 px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={compareSymbols.includes(c)}
+                          disabled={!compareSymbols.includes(c) && compareSymbols.length >= COMPARE_MAX}
+                          aria-label={`勾选对比 ${q?.name || c}`}
+                          onChange={() => setCompareSymbols((cur) => toggleCompareSymbol(cur, c))}
+                          className="h-3.5 w-3.5 cursor-pointer rounded border-border accent-primary disabled:opacity-40"
+                        />
+                      </td>
                       <td className="px-2 py-2.5 font-medium">
-                        <button type="button" aria-pressed={sel} onClick={(e) => { e.stopPropagation(); setPicked(c); }}
+                        <button type="button" aria-pressed={sel} onClick={(e) => { e.stopPropagation(); pick(c); }}
                           title={`在下面看 ${q?.name || c} 的 K 线`}
                           className={cn("rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-primary/60", sel && "text-primary")}>{q?.name || c}</button>
                         {held?.has(c) && <span className="ml-1.5 rounded bg-primary/15 px-1 py-0.5 text-[10px] font-normal text-primary">持有</span>}
                       </td>
                       <td className="whitespace-nowrap px-2 py-2.5 font-mono text-xs text-muted-foreground">
                         {c}
-                        {q && <span className="ml-1.5 rounded border border-border px-1 py-0.5 text-[10px]">{q.currency}</span>}
+                        {q && <>{" "}<span className="rounded border border-border px-1 py-0.5 text-[10px]">{q.currency}</span></>}
                       </td>
                       <td className={cn(NUM, color(q?.change_pct))}>{q?.price ?? "—"}</td>
                       <td className={cn(NUM, color(q?.change_pct))}>{q ? pct(q.change_pct) : "—"}</td>
@@ -388,10 +454,26 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                       <td className={cn(NUM, "text-muted-foreground")} title="同花顺官方估值快照(市销率 TTM)">{q?.ps_ttm ?? "—"}</td>
                       <td className={cn(NUM, "text-muted-foreground")} title="同花顺官方估值快照(市现率 TTM)">{q?.pcf_ttm ?? "—"}</td>
                       <td className={cn(NUM, "text-muted-foreground")}>{q?.turnover_pct ?? "—"}</td>
-                      <td className="px-2 py-2.5 text-right">
+                      <td className="whitespace-nowrap px-2 py-2.5 text-right">
+                        {putDraft && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              putDraft(
+                                `请速览自选股 ${q?.name || c}（${c}）：当前价 ${q?.price ?? "—"}，涨跌幅 ${q ? pct(q.change_pct) : "—"}，PE(TTM) ${q?.pe_ttm ?? "—"}，PB ${q?.pb ?? "—"}，换手率 ${q?.turnover_pct != null ? `${q.turnover_pct}%` : "—"}。请核查近况公告、核心预期差与主要风险触发条件。`,
+                              );
+                            }}
+                            className="mr-1 inline-flex h-7 w-7 items-center justify-center rounded text-primary hover:bg-primary/10"
+                            title="填入 AI 对话框做个股速览"
+                            aria-label={`AI 速览 ${q?.name || c}`}
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           onClick={(e) => { e.stopPropagation(); remove(c); }}
-                          className="text-muted-foreground/50 hover:text-destructive"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           title="移除"
                           aria-label={`从自选移除 ${q?.name || c}`}
                         >
@@ -405,9 +487,23 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
             </table>
           </div>
         )}
-        {codes.length > 0 && <p className="mt-2 text-[11px] text-muted-foreground/70">点一行，在下面看它的 K 线；点表头排序（再点反过来，第三下恢复）。</p>}
-        {heldErr && codes.length > 0 && <p className="mt-2 text-[11px] text-muted-foreground/70">没取到持仓，「持有」标记暂缺。</p>}
+        {removed && (
+          <p role="status" className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+            已从自选移除 {removed}。
+            <button type="button" onClick={undoRemove} className="text-primary hover:underline">撤销</button>
+          </p>
+        )}
+        {codes.length > 0 && !removed && <p className="mt-2 text-[11px] text-muted-foreground">点一行，在下面看它的 K 线；点表头排序（再点反过来，第三下恢复）。</p>}
+        {heldErr && codes.length > 0 && <p className="mt-2 text-[11px] text-muted-foreground">没取到持仓，「持有」标记暂缺。</p>}
       </GlassCard>
+
+      <StockComparePanel
+        symbols={compareSymbols}
+        seedQuotes={quotes}
+        onRemove={(sym) => setCompareSymbols((cur) => cur.filter((x) => x !== sym))}
+        onClear={() => setCompareSymbols([])}
+        onContextSummary={setCompareContext}
+      />
 
       {current && (
         <KlineCard symbol={normalizeMarketSymbol(current) ?? current} title={quotes[current]?.name}
@@ -416,6 +512,8 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
       )}
 
       <AbnormalCard codes={codes} onData={setAbnormal} />
+
+      <TripwirePanel defaultSymbol={current ?? undefined} defaultName={current ? quotes[current]?.name : undefined} />
 
       <Disclaimer />
     </div>

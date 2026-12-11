@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { backend } from "../src/verticals/finance/lib/backend.ts";
-import { addWatch, hydrateWatch, loadWatch, saveWatch } from "../src/verticals/finance/lib/watchlist.ts";
+import { addWatch, hydrateWatch, loadWatch, removeWatch, saveWatch } from "../src/verticals/finance/lib/watchlist.ts";
 
 /** 内存台账；每次写都慢一拍，好让第二次添加在第一次写完之前发出 */
 function fakeLedger() {
@@ -41,6 +41,26 @@ test("研究页连着加两只自选：两只都留在台账里（审计 C3）",
     assert.deepEqual(f.rows.map((r) => r.symbol), ["600519"]);
     await assert.rejects(addWatch("???"), /代码不对/);
   } finally { f.restore(); }
+});
+
+test("移除自选与添加走同一条队列：台账删掉、缓存同步；读台账失败时把这只放回来", async () => {
+  const f = fakeLedger();
+  const ok = backend.ledger;
+  try {
+    await hydrateWatch();
+    await addWatch("600519");
+    await removeWatch("600519");
+    assert.deepEqual(f.rows, []);
+    assert.deepEqual(loadWatch(), []);
+    // 读台账失败：不能停在“已经没了”的假象上
+    await addWatch("600519");
+    backend.ledger = async () => { throw new Error("连不上"); };
+    await assert.rejects(removeWatch("600519"), /连不上/);
+    assert.deepEqual(loadWatch(), ["600519"]);
+    backend.ledger = ok;
+    await removeWatch("600519");
+    assert.deepEqual(loadWatch(), []);
+  } finally { backend.ledger = ok; f.restore(); }
 });
 
 test("🔴 加自选时读台账失败、补读也失败：这只从缓存撤掉，恢复后能重试，台账里只有一条（审计第二轮，C3 修复引入）", async () => {

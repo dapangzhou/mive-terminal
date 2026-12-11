@@ -6,6 +6,9 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { api, ApiError, downloadReport, type MyReport } from "@/lib/api";
 import {
   backend, friendlyAgentError, type ResearchTaskRequest, type TaskRouteDecision,
@@ -49,7 +52,8 @@ export function MyReports() {
   const [reports, setReports] = useState<MyReport[]>([]);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [panel, setPanel] = useState<{ kind: "preview" | "delete"; report: MyReport; text?: string; truncated?: boolean; error?: string; page?: string | null } | null>(null);
+  const [panel, setPanel] = useState<{ kind: "preview"; report: MyReport; text?: string; truncated?: boolean; error?: string; page?: string | null } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<MyReport | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const previewSequence = useRef(0);
   useEffect(() => {
@@ -135,11 +139,11 @@ export function MyReports() {
     try {
       await api.deleteReport(r.id);
       setSelected((ids) => ids.filter((id) => id !== r.id));
-      setPanel(null);
+      setConfirmDelete(null);
+      if (panel?.report.id === r.id) setPanel(null);
       await load();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "删除失败");
-      setPanel((current) => current ? { ...current, error: e instanceof ApiError ? e.message : "删除失败，请重试。" } : null);
     } finally { setDeleting(false); }
   };
 
@@ -238,7 +242,7 @@ export function MyReports() {
         setTaskAnswer(artifact.payload.answer);
       } else if (taskStatus === "completed" && typeof artifact?.payload?.report === "string") {
         setTaskAnswer(artifact.payload.report);
-        setTaskNotice("六阶段研究已完成，正式报告已写入本机研究历史。");
+        setTaskNotice("六阶段研究已完成，正式报告已写入服务端研究历史。");
       } else {
         setTaskError(typeof failed?.payload?.message === "string"
           ? failed.payload.message : "这次任务没有生成可交付结果，请检查模型配置后重试。");
@@ -283,7 +287,7 @@ export function MyReports() {
     <div>
       <PageHeader
         title="我的研报"
-        subtitle="上传后自动提取正文并进入本地资料库；对话会检索引用，A 股研报还能进入个股研究。原文件只保存在本机。"
+        subtitle="上传后自动提取正文并进入本地资料库；对话会检索引用，A 股研报还能进入个股研究。原文件只保存在部署服务器。"
       />
 
       {/* 公开部署没有登录:自选/持仓/研报/记录/提醒都是部署者的台账,如实标注(2026-10-16 负责人决策:维持公开) */}
@@ -299,7 +303,7 @@ export function MyReports() {
       </div>
       <p className="mb-4 text-[11px] leading-relaxed text-muted-foreground">
         隐私说明：原文件不会上传。材料任务只读取勾选文件；系统会根据目标自动选择处理方式。
-        模型只会收到本轮需要的已提取正文或命中片段，正式报告保存在本机。
+        模型只会收到本轮需要的已提取正文或命中片段，正式报告保存在部署服务器。
         未识别出代码的文件仍可在对话中检索。识别出的 A 股、港股、美股代码会用于归档分组、对话检索和同一标的个股研究的自动召回。
       </p>
 
@@ -318,7 +322,7 @@ export function MyReports() {
 
         <textarea value={objective} onChange={(e) => setObjective(e.target.value)} disabled={taskBusy || busy || deleting} rows={3}
           maxLength={8000} placeholder="例如：找出这些研报中关于收入变化、原因和风险提示的原文段落"
-          className="w-full resize-y rounded-xl border border-border/70 bg-background/45 px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground/65 focus:border-primary/60 disabled:opacity-50" />
+          className="w-full resize-y rounded-xl border border-border/70 bg-background/45 px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground focus:border-primary/60 disabled:opacity-50" />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">已选 {selected.length} 份 · 由系统自动判断</p>
           <button type="button" onClick={() => void submitTask()} disabled={!selected.length || !objective.trim() || taskBusy || busy || deleting}
@@ -376,7 +380,7 @@ export function MyReports() {
             <span className="text-sm font-medium">
               {busy ? "上传中…" : taskBusy ? "材料任务进行中，暂不能更换资料" : "把研报拖到这里，或点击选择文件"}
             </span>
-            <span className="text-xs text-muted-foreground/70">
+            <span className="text-xs text-muted-foreground">
               支持 PDF / DOCX / TXT / MD / CSV，单个 ≤ 25MB，可一次多选
             </span>
           </button>
@@ -394,38 +398,35 @@ export function MyReports() {
         </div>
       </GlassCard>
 
-      {err && (
-        <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          {err}
-        </div>
-      )}
+      {err && <ErrorBanner onRetry={() => void load()}>{err}</ErrorBanner>}
 
       {panel && <dialog ref={dialogRef} aria-labelledby="report-panel-title"
         onCancel={(e) => { e.preventDefault(); e.stopPropagation(); closePanel(); }}
         className="w-[min(48rem,92vw)] max-h-[85vh] rounded-xl border border-border bg-background p-5 text-foreground backdrop:bg-black/60">
         <div className="mb-3 flex items-start justify-between gap-3">
-          <h2 id="report-panel-title" className="break-all font-semibold">{panel.kind === "preview" ? "正文预览" : "确认删除"} · {panel.report.name}</h2>
+          <h2 id="report-panel-title" className="break-all font-semibold">正文预览 · {panel.report.name}</h2>
           <button type="button" autoFocus disabled={deleting} onClick={closePanel} className="shrink-0 text-primary">关闭</button>
         </div>
-        {panel.kind === "preview" ? <>
-          <p className="mb-3 text-xs text-muted-foreground">本地提取的正文，不保留原文件版式；完整文件可下载查看。{panel.truncated ? "内容较长，此处仅显示前 10 万字或已提取部分。" : ""}</p>
-          {panel.page && <p className="mb-2 text-xs text-primary">引用指向第 {panel.page} 页。请在下方正文中查找“第 {panel.page} 页”标记；若不在预览范围内，请下载原文件核对。</p>}
-          <button type="button" onClick={() => void download(panel.report)} className="mb-3 text-sm text-primary">下载完整原文件</button>
-          {panel.error ? <p role="alert">{panel.error}</p> : panel.text === undefined ? <p role="status">正在读取正文…</p> : <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words text-sm">{panel.text}</pre>}
-        </> : <>
-          <p className="mb-4 text-sm">将从本地资料库移除这份研报及正文索引，此操作不可撤销。</p>
-          {panel.error && <p role="alert" className="mb-3 text-sm text-destructive">{panel.error}</p>}
-          <button type="button" disabled={deleting} onClick={() => void remove(panel.report)} className="rounded-lg bg-destructive/15 px-3 py-2 text-destructive">{deleting ? "删除中…" : "确认删除"}</button>
-        </>}
+        <p className="mb-3 text-xs text-muted-foreground">本地提取的正文，不保留原文件版式；完整文件可下载查看。{panel.truncated ? "内容较长，此处仅显示前 10 万字或已提取部分。" : ""}</p>
+        {panel.page && <p className="mb-2 text-xs text-primary">引用指向第 {panel.page} 页。请在下方正文中查找“第 {panel.page} 页”标记；若不在预览范围内，请下载原文件核对。</p>}
+        <button type="button" onClick={() => void download(panel.report)} className="mb-3 text-sm text-primary">下载完整原文件</button>
+        {panel.error ? <p role="alert">{panel.error}</p> : panel.text === undefined ? <p role="status">正在读取正文…</p> : <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words text-sm">{panel.text}</pre>}
       </dialog>}
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title="删除这份研报？"
+        description={confirmDelete ? `将从本地资料库移除「${confirmDelete.name}」及正文索引，不可撤销。` : null}
+        confirmLabel="确认删除"
+        busy={deleting}
+        onCancel={() => { if (!deleting) setConfirmDelete(null); }}
+        onConfirm={() => { if (confirmDelete) void remove(confirmDelete); }}
+      />
 
       {/* 列表（按正文里识别到的标的代码分组） */}
       {reports.length === 0 ? (
         <GlassCard>
-          <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
-            <FolderOpen className="h-8 w-8 text-muted-foreground/40" />
-          还没有归档的研报。把研报拖进上面的框，正文提取成功后就会进入本地资料库。
-          </div>
+          <EmptyState icon={FolderOpen}>还没有归档的研报。把研报拖进上面的框，正文提取成功后就会进入本地资料库。</EmptyState>
         </GlassCard>
       ) : (
         <div className="space-y-4">
@@ -444,7 +445,7 @@ export function MyReports() {
                     <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{r.name}</p>
-                      <p className="text-[11px] text-muted-foreground/60">
+                      <p className="text-[11px] text-muted-foreground">
                         {r.ext} · {fmtSize(r.size)} · {r.pages ? `${r.pages} 页 · ` : ""}{r.chars.toLocaleString()} 字 · {fmtDate(r.ts)}
                         {r.truncated ? " · 正文超长，已截取前 100 万字" : " · 已接入 Agent"}
                       </p>
@@ -455,15 +456,15 @@ export function MyReports() {
                     >预览</button>
                     <button
                       onClick={() => download(r)}
-                      className="shrink-0 text-muted-foreground/60 hover:text-primary"
+                      className="shrink-0 text-muted-foreground hover:text-primary"
                       title="下载"
                     >
                       <Download className="h-4 w-4" />
                     </button>
                     <button
-                      onClick={() => { previewSequence.current += 1; setPanel({ kind: "delete", report: r }); }}
+                      onClick={() => setConfirmDelete(r)}
                       disabled={taskBusy || busy || deleting}
-                      className="shrink-0 text-muted-foreground/50 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-35"
+                      className="shrink-0 text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-35"
                       title="删除"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

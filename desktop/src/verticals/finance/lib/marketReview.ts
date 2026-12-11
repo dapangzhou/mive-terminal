@@ -684,12 +684,22 @@ export function parseTurnover(env: Envelope | undefined): { date: string | null;
 }
 
 export interface DragonRow { code: string; name: string; reason: string; net: number | null; pct: number | null; hotMoney: number | null }
-export interface Dragon { date: string | null; stocks: number; buy: DragonRow[]; sell: DragonRow[] }
+export interface Dragon {
+  date: string | null;
+  stocks: number;
+  /** 取数层报告的原始记录数；同代码同原因重复上报时可能大于 rows.length */
+  entries: number;
+  /** 当日全部去重记录；同一只股票的不同上榜理由各保留一行，净额不合计 */
+  rows: DragonRow[];
+  /** 提示词里仍保留净买 / 净卖两头摘要 */
+  buy: DragonRow[];
+  sell: DragonRow[];
+}
 const DRAGON_NOTE = /^(\d{6})\s+([^:]+):(.*)$/;
 /**
- * 龙虎榜日榜:同一只可能因几条上榜理由各出现一次(每条的统计区间不同,净额不能相加)⇒ 不合计,
- * 净买入榜 / 净卖出榜里每只只留净额最大 / 最小的那一条。净买额上游是万元,这里换成元。
- * 上榜只数用取数层按全量去重的 `dragon_tiger_market_stocks`:记录多时逐条只列净买额两头,从逐条数会少算。
+ * 龙虎榜日榜:同一只可能因几条上榜理由各出现一次(每条的统计区间不同,净额不能相加)⇒ 不合计。
+ * `rows` 保留**当天全部去重记录**供页面完整展示；`buy` / `sell` 只用于提示词里的两头摘要。
+ * 净买额上游是万元,这里换成元。
  */
 export function parseDragon(env: Envelope | undefined, top = 8): Dragon | null {
   if (!env) return null;
@@ -700,15 +710,23 @@ export function parseDragon(env: Envelope | undefined, top = 8): Dragon | null {
     const hm = num(r.fields.dragon_tiger_market_hot_money_net);
     return { code: m?.[1] ?? r.key.split("|")[0]!, name: m?.[2]?.trim() ?? "", reason: m?.[3]?.trim() ?? r.key.split("|")[1] ?? "", net: net === null ? null : net * 1e4, pct: num(r.fields.dragon_tiger_market_change_pct), hotMoney: hm === null ? null : hm * 1e4 };
   });
+  // rows() 已按 record_key 透视；这里再按「代码 + 上榜原因」兜底合并同一条重复上报。
+  const seen = new Set<string>();
+  const complete = all.filter((x) => {
+    const key = `${x.code}\u0000${x.reason}`;
+    return seen.has(key) ? false : (seen.add(key), true);
+  }).sort((a, b) => (b.net ?? Number.NEGATIVE_INFINITY) - (a.net ?? Number.NEGATIVE_INFINITY));
   const firstPer = (xs: DragonRow[]) => {
-    const seen = new Set<string>();
-    return xs.filter((x) => (seen.has(x.code) ? false : (seen.add(x.code), true)));
+    const seenCode = new Set<string>();
+    return xs.filter((x) => (seenCode.has(x.code) ? false : (seenCode.add(x.code), true)));
   };
-  const known = all.filter((x) => x.net !== null);
+  const known = complete.filter((x) => x.net !== null);
   return {
     date: dataDay(env),
-    stocks: num(scalar(env, "dragon_tiger_market_stocks")) ?? new Set(all.map((x) => x.code)).size,
-    buy: firstPer([...known].sort((a, b) => b.net! - a.net!)).filter((x) => x.net! > 0).slice(0, top),
+    stocks: num(scalar(env, "dragon_tiger_market_stocks")) ?? new Set(complete.map((x) => x.code)).size,
+    entries: num(scalar(env, "dragon_tiger_market_count")) ?? complete.length,
+    rows: complete,
+    buy: firstPer(known).filter((x) => x.net! > 0).slice(0, top),
     sell: firstPer([...known].sort((a, b) => a.net! - b.net!)).filter((x) => x.net! < 0).slice(0, top),
   };
 }
@@ -886,8 +904,11 @@ export function reviewLines(page: PageResult | null, r: MarketReview): string[] 
   } else gap("hot_surge", "人气飙升榜");
 
   const d = r.dragon;
-  if (d && (d.buy.length || d.sell.length)) L.push(`【龙虎榜${d.date ? `·${d.date}` : ""}】${d.stocks} 只上榜;净买入居前:${d.buy.slice(0, 5).map((x) => `${x.name || x.code} ${yiText(x.net)}${x.hotMoney !== null ? `(游资净买 ${yiText(x.hotMoney)})` : ""}`).join("、") || "无"};净卖出居前:${d.sell.slice(0, 5).map((x) => `${x.name || x.code} ${yiText(x.net)}`).join("、") || "无"}`);
-  else gap("dragon", "龙虎榜");
+  if (d && d.rows.length) {
+    // 页面要给出当天完整清单；给模型的上下文也保留全部记录，避免追问“其余上榜股票”时只能看到两头 8 条。
+    const complete = d.rows.map((x) => `${x.name || x.code}(${x.code}) ${pct(x.pct)} 净买${yiText(x.net)}${x.hotMoney !== null ? ` 游资净买 ${yiText(x.hotMoney)}` : ""}${x.reason ? ` 原因:${x.reason}` : ""}`).join("；");
+    L.push(`【龙虎榜${d.date ? `·${d.date}` : ""}】${d.stocks} 只上榜，取数层 ${d.entries} 条，去重后 ${d.rows.length} 条；全部清单（按净买额降序）:${complete}`);
+  } else gap("dragon", "龙虎榜");
   return L;
 }
 

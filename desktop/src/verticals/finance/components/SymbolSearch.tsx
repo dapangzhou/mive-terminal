@@ -130,8 +130,10 @@ export function SymbolSearch({ value, onChange, onPick, onEnter, markets, placeh
   return (
     <div className={cn("relative", className)}>
       <div ref={box} className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
+          id={`${listId}-input`}
+          name="symbol"
           value={value}
           onChange={(e) => { onChange(e.target.value); if (picked && e.target.value.trim() !== picked.symbol) setPicked(null); }}
           onKeyDown={onKeyDown}

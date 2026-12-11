@@ -7,6 +7,7 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
 import sectorsData from "@/data/sectors.json";
 import { sectorSteps, sectorTabs, type SectorStep } from "@/lib/sectorPrompts";
+import { CommodityChainCard } from "@/components/CommodityChainCard";
 
 /** 一步提示词：复制到自己常用的 AI，或填进右上角「问 Agent」（不自动发送） */
 function StepCard({ step, onSend }: { step: SectorStep; onSend: ((text: string) => void) | null }) {
@@ -58,6 +59,7 @@ export function SectorDetail() {
   const { key } = useParams();
   const sector = sectorsData.sectors.find((s) => s.key === key);
   const send = useAiDraft();
+  const [chainSummary, setChainSummary] = useState("");
 
   // 🔴 必须在下面那个 early return **之前**调：条件调用 hook 会让
   //    "找不到板块"和"找到了"两种渲染的 hook 数量不一致，React 直接报错。
@@ -67,8 +69,11 @@ export function SectorDetail() {
     context:
       `板块：${sector.label}\n定位：${sector.tagline}\n` +
       (sector.verified && sector.nodes.length ? `已核实的产业链环节：${sector.nodes.join("、")}\n` : "") +
+      (sector.key === "resources" && chainSummary ? `\n${chainSummary}\n` : "") +
       `研究栏目（分步提示词，用户会逐步发来）：${sectorTabs(sector).join("、")}`,
-    suggestions: ["第 1 步该先读哪些资料", "这个板块的产业链大致分几段", "哪个环节最可能卡脖子"],
+    suggestions: sector.key === "resources"
+      ? ["铜/铝/碳酸锂当前谁处于去库或高基差紧平衡", "这个板块哪些环节资本开支受约束", "第 1 步该先读哪些一手供需数据"]
+      : ["第 1 步该先读哪些资料", "这个板块的产业链大致分几段", "哪个环节最可能卡脖子"],
   } : null);
 
   if (!sector) {
@@ -104,6 +109,8 @@ export function SectorDetail() {
           </div>
         </div>
       )}
+
+      {sector.key === "resources" && <CommodityChainCard onContextSummary={setChainSummary} />}
 
       <section>
         <h3 className="text-sm font-semibold">让 AI 一步步梳理这个板块（{steps.length} 步）</h3>

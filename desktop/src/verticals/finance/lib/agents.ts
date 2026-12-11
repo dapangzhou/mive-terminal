@@ -12,6 +12,7 @@
  */
 import { ApiError, backend, type DebateNumberAudit, type DebateState } from "./backend.ts";
 import { newAnalysisSession } from "./analysisSession.ts";
+import { readThinkingPref } from "../../../core/ai/thinkingPref.ts";
 
 export type DebateStage = "bull" | "bear" | "bull_rebut" | "bear_rebut" | "referee";
 
@@ -102,6 +103,7 @@ export async function debateStream(
 
 export interface ReflectHandlers {
   onStatus?: (message: string) => void;
+  onThinking?: (text: string) => void;
   onDelta?: (text: string) => void;
   onDone?: (content: string, truncated: boolean) => void;
   onError?: (message: string) => void;
@@ -120,7 +122,7 @@ export async function reflectStream(
   try {
     if (signal?.aborted) return;
     handlers.onStatus?.("审计中…");
-    // 正文放在页面数据那一段、要求放在问题里：整篇塞进问题，长一点的记录就超过手打问题的 4000 字上限
+    // 正文放在页面数据那一段、要求放在问题里：整篇塞进问题，长一点的记录就超过手打问题的字数上限
     const msg = [
       "【当前页面的数据】",
       `标题:${title}`,
@@ -131,10 +133,14 @@ export async function reflectStream(
       "回头审上面这段我自己写的推理,逐条标出:哪些结论有数据撑着、哪些是脑补、最脆弱的一环在哪。",
       "**只做审计,不要给我任何操作建议。**",
     ].join("\n");
-    const r = await backend.chat(msg, newAnalysisSession("note-reflection"), signal);
+    // 2026-11-14 流式:审计正文逐段上屏(Notes 页的 onDelta 是累加写法);onDone 仍给完整终稿
+    let acc = "";
+    const r = await backend.chatStream(msg, newAnalysisSession("note-reflection"), signal, undefined, {
+      onThinking: (t) => { if (!signal?.aborted) { handlers.onStatus?.("深度思考中…"); handlers.onThinking?.(t); } },
+      onDelta: (t) => { if (!signal?.aborted) { handlers.onStatus?.("正在生成审计正文…"); acc += t; handlers.onDelta?.(t); } },
+    }, readThinkingPref());
     if (signal?.aborted) return;
-    handlers.onDelta?.(r.reply);
-    handlers.onDone?.(r.reply, false);
+    handlers.onDone?.(r.reply || acc, false);
   } catch (e) {
     if (signal?.aborted) return;
     handlers.onError?.(e instanceof ApiError ? e.message : String(e));

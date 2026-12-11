@@ -17,8 +17,9 @@
 | 静态资源经 Node(vite preview) 进程转发 | nginx 直接服务 `desktop/dist`（`sendfile` + `open_file_cache`），仅 `/api/*` 反代 | 少一个进程跳转；2 核机器并发更稳 |
 | 拥塞控制 cubic，跨境丢包时吞吐掉得快 | BBR + fq + `tcp_mtu_probing`（`deploy/sysctl/`） | 弱网/丢包链路吞吐与稳定性改善 |
 
-另外：静态资源在构建后预压缩（`deploy/build-frontend.sh`，gzip -9），nginx `gzip_static on` 直接发 `.gz`
-（入口 JS 666KB → 213KB，CSS 67KB → 12KB），压缩 CPU 开销为零。
+另外：静态资源在构建后预压缩（`deploy/build-frontend.sh` → `deploy/precompress.mjs`，gzip 9 + brotli 11），
+nginx `gzip_static` / `brotli_static` 直接发 `.gz` / `.br`，压缩 CPU 开销为零；入口 JS 504KB → 140KB(br)，
+CSS 73KB → 11KB(br)。2026-10-31 进一步打通 0-RTT、内联 theme-init，见下节。
 
 ### 首屏包体：Markdown 渲染改为按需加载（2026-10-14 第二轮）
 
@@ -52,6 +53,52 @@ cd /opt/vibe-research/desktop && node --test test/*.test.ts
 - 冷缓存首访仍需下载入口 161KB(gz)；再降要把 react-dom / react-router 之外的大块迁走（如懒加载 EChart 页面），
   收益递减、风险上升，暂不做；
 - 首屏 7 个 /api 请求每个 200-400ms，是跨境 RTT + 服务端取数的物理下限；再快需要 CDN（国内节点要 ICP 备案）或把机房换到国内/香港。
+
+### 2026-10-31 第四轮：0-RTT 真正生效、预压缩与首屏阻塞请求
+
+这一轮先定位了一个"配置写了但不生效"的问题：站点块里已有 `ssl_session_tickets on` / `ssl_early_data on`，
+实测回访仍是完整握手（`New`、`Max Early Data: 0`）。
+
+**根因**（在 9444/9543 端口用同结构 vhost 复现）：nginx 用同一 `地址:端口` 上**首个/默认 server 块**
+的 TLS 参数建立整个监听器的会话票据与 0-RTT 能力。443 的默认块是 `lhai.work`（certbot
+`options-ssl-nginx.conf`：`ssl_session_tickets off`、无 `ssl_early_data`），所以本站块里的设置失效。
+**修复**：给 mive.top 的 443 TCP 监听加 `default_server`（`listen 443 ssl default_server;` 与
+`listen [::]:443 ssl default_server;`）。这不会改变按 SNI 的站点路由，只把"无 SNI 请求"和监听器
+TLS 能力归到主站；`lhai.work` 仍按 SNI 正常服务。
+
+实测（上海 IPv6 → 首尔，RTT 148ms，0% 丢包）：
+
+- 首次握手 `Max Early Data: 16384`；回访 `Reused, TLSv1.3` + `Early data was accepted`；
+- 回访首个 GET 的 TTFB：0-RTT **408–409ms** vs 握手后发请求 **508–708ms**（6 组交错测量；
+  两端都含 `openssl s_client` 进程启动开销，差值即省下的一个跨境往返量级，≥100ms）；
+- 防重放守卫有效：early data 里的 POST 返回 **425**，浏览器在握手完成后自动重试；GET/HEAD 放行。
+
+首屏字节与阻塞往返：
+
+- **构建期预压缩**：`deploy/precompress.mjs` 生成 `.br`（质量 11）与 `.gz`（9），nginx
+  `brotli_static` / `gzip_static` 直接发；线上入口 JS 原始 **504,116B → br 139,882B**
+  （`.gz` 165,140B，br 再省 **15.3%**），CSS 原始 **72,966B → br 11,196B**
+  （`.gz` 13,428B，再省 **16.6%**），同时省掉 2 核机器每次请求的动态压缩 CPU。
+- **入口 HTML 内联 `theme-init.js`**（383B）：它原本是 `<head>` 里的同步脚本，跨境多一个阻塞往返。
+  `deploy/inline-theme-init.mjs` 在构建期内联；CSP 通过 `script-src 'sha256-…'` 精确放行
+  （哈希绑定 `desktop/public/theme-init.js`，测试守护一致性）。真实浏览器复核：没有
+  `theme-init.js` 请求、主题正确应用、控制台无 CSP 报错。
+- **构建顺序**：内联（HTML 定稿）→ 预压缩 → reload nginx。顺序反了会让 `open_file_cache`
+  继续发旧入口，或让 nginx 先看到没有 `.br` 的 HTML。
+
+**上海中转评估**（用户提出"用上海服务器转接"）：上海到首尔 **IPv4 全端口不通**，IPv6 可用
+（RTT 147–150ms、0% 丢包，已用于本轮测量）；但上海公网 **80/443 从外部不可达**，且 `mive.top`
+**没有 ICP 备案**。ICP 是中国大陆公网 80/443 提供 Web 服务的前置条件，用非标准端口绕过备案不是
+可采用的方案。因此上海不能作为国内用户入口；现有 AAAA 记录已让 IPv6 用户直接走该链路
+（上海实测 148ms、0% 丢包）。若要把入口真正放到国内，需要先完成 ICP 备案并解除安全组入站限制，
+再在上海做反向代理。
+
+**QUIC**：首尔本机 loopback 能完成 HTTP/3 握手（QUICv1，证书 CN=mive.top），但上海、新加坡到
+UDP 443 均超时（安全组/链路阻断）。当前保留监听配置、**不加 `Alt-Svc`**，浏览器不会尝试 QUIC；
+待 UDP 443 可达后再宣告。
+
+回归：`orchestrator` **1394 项（1386 通过 / 8 跳过 / 0 失败）**，`desktop` **441 项（0 失败）**；
+新增的 `test/deploy_nginx_perf.test.ts` 钉住默认 server、0-RTT 守卫、预压缩、内联顺序与 CSP 哈希。
 
 ## IPv6（已完成，2026-10-14）
 
@@ -252,6 +299,9 @@ curl -s http://127.0.0.1:8765/warm -H "Authorization: Bearer $(cat /opt/vibe-res
   IP 取 nginx 写的 `X-Real-IP`（API 只绑回环，只有本机反代能到，所以这个头在本部署里可信）。
 - 每日限额：每 IP 默认 300 次、全局默认 5000 次（`VRA_AI_DAILY_LIMIT_PER_IP` / `VRA_AI_DAILY_LIMIT_TOTAL`，0=不限）；
   超限返回 429 并给出可读原因。计数落在内存、进程重启或跨天时从当天 JSONL 重建 —— **重启不清零额度**。
+  本部署 2026-10-31 起在 `/etc/vibe-research.env` 覆盖为每 IP 2000 次、全站 10000 次（原 100/500，放大 20 倍）。
+- 访客归属地：`.local/geo/` 下的 DB-IP Lite City + ASN MMDB，`deploy/update-geoip.sh` 每月更新；
+  `vra-geoip.timer` 自动执行。归属地只随管理员面板返回，不发给第三方；页面需保留 DB-IP 署名（CC BY 4.0）。
 - 查看用量（在仓库目录执行）：
 
 ```bash
@@ -327,7 +377,8 @@ node -e "const fs=require('fs');const d=new Date(Date.now()+8*3600e3).toISOStrin
 - Python：`/opt/vibe-research/.venv`（3.12，由 uv 安装）
 - 密钥：`/etc/vibe-research.env`（root:root 600；`OPENCODE_API_KEY`、`VRA_PROVIDER`）
 - 服务：`vibe-research-api.service`、`vibe-research-ui.service`
-- nginx：`sites-available/mive.top`、`snippets/vibe-research-proxy.conf`、`conf.d/vibe-research-limits.conf`
+- nginx：`sites-available/mive.top`、`snippets/vibe-research-proxy.conf`、`conf.d/vibe-research-limits.conf`、
+  `conf.d/vibe-research-log-format.conf`（访问日志格式，后台面板的延迟分位依赖它）
 
 ## 从零重建
 
@@ -339,9 +390,10 @@ rsync -az --exclude '.git' --exclude 'node_modules' --exclude '.venv' --exclude 
 # 3) 安装依赖 + 构建页面
 ssh ubuntu@<host> 'cd /opt/vibe-research && export PATH="$HOME/.local/bin:/usr/local/bin:$PATH" \
   && uv venv --python 3.12 --seed .venv && scripts/setup --skip-doctor && (cd desktop && npm run build)'
-# 4) 配置文件
+# 4) 配置文件（log-format 必须在站点配置之前就位，否则 nginx -t 会报未知日志格式）
 sudo cp deploy/nginx/snippets/vibe-research-proxy.conf /etc/nginx/snippets/
 sudo cp deploy/nginx/conf.d/vibe-research-limits.conf   /etc/nginx/conf.d/
+sudo cp deploy/nginx/conf.d/vibe-research-log-format.conf /etc/nginx/conf.d/
 sudo cp deploy/nginx/sites-available/mive.top           /etc/nginx/sites-available/mive.top
 sudo ln -sfn /etc/nginx/sites-available/mive.top /etc/nginx/sites-enabled/mive.top
 sudo rm -f /etc/nginx/sites-enabled/default
@@ -375,6 +427,40 @@ sudo journalctl -u vibe-research-ui  -f          # 页面日志
 sudo systemctl restart vibe-research-api vibe-research-ui   # 重启（改代码/密钥后）
 sudo certbot renew --dry-run                     # 证书续期演练（自动续期由 systemd timer 负责）
 ```
+
+### 管理后台数据面板（/admin）
+
+页面：`https://mive.top/admin`（管理员登录后可见；匿名只显示登录提示）。
+接口：`GET /api/admin/dashboard?days=7`，服务端另有一道管理员 cookie 闸门，匿名 403，**且 403 不回吐任何 IP**。
+
+数据源与口径：
+
+| 区块 | 来源 | 口径要点 |
+|---|---|---|
+| 访问 / 访客 / 延迟 | `/var/log/nginx/mive.top.access.log*` | 页面浏览 = 人类 + 非 API + 非静态资源 + **2xx**（3xx 跳转只算页面请求，避免 HTTP→HTTPS / www→主域名被重复算成访问）；页面请求含 4xx/5xx；UV 按看过页面的 IP 去重；机器人按 UA 识别、单列；延迟只取成功 API 的 `$request_time` 分位，没有成功耗时样本时显示 "—" 而不是 0 ms |
+| AI 用量 / 额度 | `.local/usage/ai-usage-YYYY-MM-DD.log` | 被护栏拒绝（429）只留痕、不计调用；分位只用成功调用；使用者是独立 IP 近似 |
+| 研究运行 | `.local/runs/*/manifest.json` | 完成率、时长分位只算已结束且非未来的运行；阶段失败率按阶段汇总 |
+| 内容 / 台账 | `.local/knowledge`、`reports`、`runs` 等 | 5 分钟缓存（全量 walk 约 10 万文件），面板显示缓存状态与扫描耗时 |
+| 服务器 | 本机 `os` / `statfs` / `process.memoryUsage()` | 内存按 `MemAvailable`；磁盘区分保留块；含 inode 与 API 进程 RSS |
+
+- **访问日志格式**：`conf.d/vibe-research-log-format.conf` 定义 `vra_combined`（combined + `$request_time` +
+  `$upstream_response_time`），站点配置里 `access_log /var/log/nginx/mive.top.access.log vra_combined;` 显式启用。
+  不装这个文件，面板仍能看流量，但延迟分位会是 "—" 且数据质量提示"耗时字段覆盖不足"。
+- **必须用独立日志文件**：同一台 nginx 还托管 `lhai.work` 等站点，共享 `access.log` 混着它们的页面与 API。
+  旧格式没有 `$host` 字段，事后无法拆分——2026-10-31 线上实测，热门页面第一页出现过 `lhai.work` 的
+  `/wp-admin/install.php`（200）。所以本站单独写 `mive.top.access.log`；面板只读这个文件及其轮转件。
+  切换当天窗口总量会从小数开始，数据质量的「起始」字段会如实给出日志覆盖起点。
+  默认 nginx logrotate 的 `*.log` 规则会一起轮转该文件，无需额外配置。
+- **读日志权限**：API 以 `ubuntu` 运行，而 nginx 日志是 `www-data:adm 0640`。把运行用户加入 `adm` 组并重启 API：
+  ```bash
+  sudo usermod -aG adm ubuntu
+  sudo systemctl restart vibe-research-api
+  sudo -u ubuntu head -1 /var/log/nginx/mive.top.access.log   # 能读才算配好
+  ```
+  读不到时面板会把访问区块标成不可用，而不是显示成"今天没人访问"。
+- **日期与窗口**：按东八区（UTC+08:00）切日，不是 UTC；`days` 上限 30。昨日同期与上一窗口用于对比。
+- **自动刷新**：页面默认 60 秒静默刷新一次；右上角可暂停，或手动点「刷新」。范围可选今天 / 7 / 14 / 30 天。
+- **隐私**：完整 IP、来源、AI 用量只对管理员显示；页面不缓存数据到 localStorage。
 
 ## 已知边界
 

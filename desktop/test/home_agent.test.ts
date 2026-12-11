@@ -40,8 +40,8 @@ test("首页保留工作流入口，聊天已开放实际联网与取数能力",
   const home = readFileSync(new URL("../src/verticals/finance/pages/Home.tsx", import.meta.url), "utf8");
   assert.ok(home.indexOf("<FinanceHomeAgent") < home.indexOf("<section"));
   assert.match(home, /HOME_FEATURE_GROUPS\.map/);
-  assert.match(home, /data-feature-grid[^>]*sm:grid-cols-2[^>]*lg:grid-cols-3[^>]*xl:grid-cols-6/, "分类大框须横向并排，不能一类占整行");
-  assert.match(home, /data-feature-category[^>]*border-primary\/20/, "每个分类与其入口共用独立大框");
+  assert.match(home, /data-feature-grid[^>]*grid-cols-1[^>]*sm:grid-cols-2[^>]*xl:grid-cols-4/, "四栏分组入口网格对齐，不留孤卡");
+  assert.match(home, /data-feature-category=\{group\.title\}[^>]*border-primary\/15/, "每个入口按分类标注并共用紧凑格");
   assert.doesNotMatch(home, /group\.detail|\{detail\}<\/span>/, "紧凑目录不展开分类和每个入口的长描述");
   assert.match(home, /to=\{to\}/);
   assert.doesNotMatch(layout, /<Navigate/);
@@ -52,7 +52,9 @@ test("首页保留工作流入口，聊天已开放实际联网与取数能力",
   assert.doesNotMatch(financeAgent, /agentEnabled|普通对话|Agent 已关闭/);
   assert.doesNotMatch(financeAgent, /不会自动取数或收集全网研报|不自动取数、不调用工具/);
   assert.match(financeAgent, /pending_research/);
-  assert.match(financeAgent, /window.confirm/);
+  assert.doesNotMatch(financeAgent, /window\.confirm/, "研究确认改为气泡内非阻塞卡片，不用浏览器弹窗");
+  assert.match(financeAgent, /PendingResearchCards/);
+  assert.match(financeAgent, /backend\.confirmChatResearch/);
   assert.doesNotMatch(financeAgent, /200份研报|所有研报/);
 });
 

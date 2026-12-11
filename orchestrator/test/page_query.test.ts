@@ -138,7 +138,8 @@ test("🔴 块状态跟着信封走:信封 failed / partial 不许被记成 ok(�
 });
 
 test("🔴 传给端点的参数键必须**函数真的收得下** —— 白名单放行 ≠ 收得下(全局键 limit/date 对任何端点都放行,而全市场龙虎榜收的是 trade_date:整包注入进去 TypeError,信封 failed、证据 0 条,界面上曾一直显示正常)", () => {
-  const py = process.env.VRA_PYTHON ?? path.join(REPO, "..", ".venv", "bin", "python");
+  // 解释器:VRA_PYTHON → 仓库 .venv → 上一级 .venv(开发布局)→ python3(service_api_mcp 同款;2026-10-24 修:原单级回退在这台机器上解析到不存在的 /opt/.venv)
+  const py = process.env.VRA_PYTHON ?? [path.join(REPO, ".venv", "bin", "python"), path.join(REPO, "..", ".venv", "bin", "python")].find((p) => fs.existsSync(p)) ?? "python3";
   const helper = path.join(path.dirname(fileURLToPath(import.meta.url)), "helpers", "endpoint_signatures.py");
   const r = spawnSync(py, [helper], { encoding: "utf8", cwd: REPO });
   // 🔴 取不到签名就**判红**,不许跳过 —— 跳过的棘轮等于没有棘轮
@@ -164,7 +165,8 @@ test("🔴 传给端点的参数键必须**函数真的收得下** —— 白名
 });
 
 test("🔴 页面注入的上下文参数,改名后必须是该端点函数真收的参数名", () => {
-  const py = process.env.VRA_PYTHON ?? path.join(REPO, "..", ".venv", "bin", "python");
+  // 解释器:VRA_PYTHON → 仓库 .venv → 上一级 .venv(开发布局)→ python3(service_api_mcp 同款;2026-10-24 修:原单级回退在这台机器上解析到不存在的 /opt/.venv)
+  const py = process.env.VRA_PYTHON ?? [path.join(REPO, ".venv", "bin", "python"), path.join(REPO, "..", ".venv", "bin", "python")].find((p) => fs.existsSync(p)) ?? "python3";
   const helper = path.join(path.dirname(fileURLToPath(import.meta.url)), "helpers", "endpoint_signatures.py");
   const r = spawnSync(py, [helper], { encoding: "utf8", cwd: REPO });
   assert.equal(r.status, 0, `签名导出失败:${(r.stderr || "").slice(-300)}`);

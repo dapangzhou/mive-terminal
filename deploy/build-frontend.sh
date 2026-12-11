@@ -7,7 +7,29 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="/usr/local/bin:$PATH"
 cd "$ROOT/desktop"
 npm run build
-find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -exec gzip -9 -k -f {} \;
+# --- 手工发布的静态目录：dist 每次构建会被清空，必须重建后补回来 ---
+# /global-news/ 不在 desktop 仓库里，源目录在 $ROOT/global-news，
+# 缺失会让 https://mive.top/global-news/latest.html 直接 404（2026-10-26 踩过）。
+if [ -d "$ROOT/global-news" ]; then
+  mkdir -p dist/global-news
+  cp -a "$ROOT/global-news/." dist/global-news/
+  echo "[build] 已恢复 dist/global-news($(find dist/global-news -maxdepth 1 -name '*.html' | wc -l) 个页面)"
+else
+  echo "[build] 警告：$ROOT/global-news 不存在，跳过恢复" >&2
+fi
+
+# 站点地图由稳定公开路由 + news-desk/reports 生成，避免新栏目/新闻页漏收录。
+python3 "$ROOT/deploy/build_sitemap.py" --root "$ROOT"
+
+# 入口 HTML 定稿：把 head 里同步加载的 theme-init.js 内联，首屏少一个阻塞的跨境往返。
+node "$ROOT/deploy/inline-theme-init.mjs" dist
+
+# CSP 的 sha256 必须跟内联脚本同步；不同步会让主题首帧脚本被浏览器拦截。
+node "$ROOT/deploy/sync-csp-hash.mjs"
+
+# 预压缩：.br(等级 11) + .gz(等级 9)。必须在 HTML 定稿之后、reload 之前，
+# 否则 nginx 可能先看到没有 .br 的 index.html（open_file_cache 会握旧句柄）。
+node "$ROOT/deploy/precompress.mjs" dist
 
 # 🔴 构建完必须让 nginx 重新读一遍文件(2026-10-16 线上事故):
 #   sites-available 里开了 `open_file_cache`(省 stat 系统调用),而 Vite 构建是**换新 inode**写文件 ——
@@ -21,4 +43,4 @@ else
   echo "[build] 跳过 nginx reload(本机开发环境或非 systemd;部署机请手动 systemctl reload nginx)"
 fi
 
-echo "[build] 构建完成,预压缩文件数:$(find dist -name '*.gz' | wc -l),dist 大小:$(du -sh dist | cut -f1)"
+echo "[build] 构建完成,.br=$(find dist -name '*.br' | wc -l) 个,.gz=$(find dist -name '*.gz' | wc -l) 个,dist 大小:$(du -sh dist | cut -f1)"

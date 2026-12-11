@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>决策台账 · 卦象 × 建议 × 实际 × 复盘</title>
+<meta name="description" content="记录每一次卦象、建议、实际操作与结果验证的决策台账。">
+<style>
+:root{--paper:#f7f2e7;--panel:#fffdf7;--panel2:#fbf6ea;--ink:#241f1a;--ink2:#5f5749;--ink3:#8b8172;
+  --line:#e3d8c2;--red:#b3341f;--green:#1a7a5c;--gold:#a9812f}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);
+  background:radial-gradient(1200px 600px at 10% -10%,#fffdf6,rgba(255,253,246,0) 60%),radial-gradient(900px 500px at 100% 0%,#f3ead8,rgba(243,234,216,0) 55%),var(--paper);
+  min-height:100vh}
+.wrap{max-width:1000px;margin:0 auto;padding:26px 20px 80px}
+h1,h2,.serif{font-family:"Songti SC","SimSun","Noto Serif SC",serif}
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:4px 0 16px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.logo{width:52px;height:52px;border-radius:14px;background:var(--red);display:grid;place-items:center}
+.h-main{flex:1;min-width:180px}
+h1{font-size:25px;letter-spacing:4px;font-weight:600}
+.h-sub{font-size:12px;color:var(--ink3);letter-spacing:2px;margin-top:5px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px}
+@media(max-width:760px){.cards{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 10px 30px -18px rgba(90,70,40,.45)}
+.card .t{font-size:11px;color:var(--red);letter-spacing:2px;margin-bottom:9px;font-weight:600}
+.big{font-family:"Songti SC",serif;font-size:19px;letter-spacing:1px}
+.kv{display:grid;grid-template-columns:86px 1fr;gap:5px 10px;font-size:12.5px;margin-top:6px}
+.kv .k{color:var(--ink3)}
+.num{font-variant-numeric:tabular-nums;font-family:Consolas,monospace}
+.sec-h{display:flex;align-items:baseline;gap:9px;margin:22px 0 11px 2px}
+.sec-h .no{width:22px;height:22px;border-radius:4px;background:var(--red);color:#fff;font-size:12px;display:grid;place-items:center;font-family:"Songti SC",serif}
+.sec-h h2{font-size:17px;letter-spacing:3px}
+.sec-h .tip{font-size:12px;color:var(--ink3)}
+.tbl-wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:820px}
+th{text-align:left;font-weight:500;font-size:11px;color:var(--ink3);padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid #f0e9da;vertical-align:top;line-height:1.6}
+tbody tr:hover{background:#fdf8ec}
+.date{font-family:Consolas,monospace;font-size:11.5px;color:var(--ink3);white-space:nowrap}
+.gua{font-family:"Songti SC",serif;font-size:13px}
+.gua small{display:block;color:var(--ink3);font-size:10.5px;font-family:Consolas,monospace;margin-top:2px}
+.badge{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid;white-space:nowrap}
+.b-ok{color:var(--green);background:rgba(26,122,92,.07);border-color:rgba(26,122,92,.3)}
+.b-miss{color:#fff;background:var(--red);border-color:var(--red)}
+.b-run{color:#8a6a1f;background:rgba(169,129,47,.1);border-color:rgba(169,129,47,.4)}
+.note{background:rgba(179,52,31,.045);border:1px solid rgba(179,52,31,.18);border-radius:10px;padding:12px 15px;font-size:12px;line-height:1.85;color:#7a3125;margin-top:14px}
+.pending li{margin:6px 0 6px 18px;font-size:13px;line-height:1.7}
+footer{text-align:center;font-size:11.5px;color:var(--ink3);letter-spacing:1px;margin-top:26px;line-height:2}
+.up{color:var(--red)}.down{color:var(--green)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><svg viewBox="0 0 100 100" width="28" height="28"><rect x="20" y="30" width="12" height="50" rx="4" fill="#fff"/><rect x="40" y="22" width="12" height="58" rx="4" fill="#fff" opacity=".7"/><rect x="60" y="34" width="12" height="46" rx="4" fill="#fff" opacity=".5"/></svg></div>
+    <div class="h-main"><h1>决策台账</h1><div class="h-sub">卦象 × 建议 × 实际 × 复盘 ｜ 2026-10-22 起</div></div>
+  </header>
+
+  <div class="cards">
+    <div class="card"><div class="t">持仓档案</div><div id="posCard"></div></div>
+    <div class="card"><div class="t">资金与盈亏</div><div id="sumCard"></div></div>
+  </div>
+
+  <div class="sec-h"><span class="no">壹</span><h2>决策台账</h2><span class="tip">时间正序 · 每条含结果验证</span></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>日期</th><th>类型 / 标的</th><th>卦象</th><th>建议</th><th>实际</th><th>结果验证</th><th>状态</th></tr></thead>
+    <tbody id="ledgerBody"></tbody>
+  </table></div>
+
+  <div class="sec-h"><span class="no">贰</span><h2>待复盘事项</h2><span class="tip">到期逐条验证</span></div>
+  <div class="card"><ul class="pending" id="pendingList"></ul></div>
+
+  <div id="forwardSection" style="display:none">
+    <div class="sec-h"><span class="no">叁</span><h2>前向验证 · 自动台账</h2><span class="tip">每交易日收盘全池确定性起卦 · T+1/T+5 自动结算</span></div>
+    <div class="card"><div id="forwardCard"></div></div>
+  </div>
+
+  <div class="note">
+    <b>台账规则：</b>每条记录含「卦象 / 建议 / 实际 / 结果验证」四要素，<b>结果验证以收盘数据为准，不做事后修饰</b>；标注 ❌ miss 的记录同样保留——模型的失灵记录与正确记录同等重要。
+    卦象与因子均无当日预测力（详见项目 README 回测章节），本台账验证的是<b>纪律与流程</b>，不是预测准确率。
+  </div>
+
+  <footer>决策台账 · 梅花易数选股项目<br><span style="opacity:.7">台账不说谎，人才会说谎</span></footer>
+</div>
+
+<script>
+const L = {"positions":[{"code":"600900","name":"长江电力","shares":200,"cost":29.705,"buyDate":"2026-10-27","thesis":"低波红利底仓，持有 6 个月以上（至 2027-04 底）","stopRule":"28.50 下方减半","takeRule":"33 以上部分止盈","checkpoints":["2026-11 初：三季度发电量公告","每月初：分红与 20 日涨幅复查"],"status":"持有中","result":"待复盘"}],"summary":{"realizedPnl":-1320,"realizedNote":"美盈森 2000 股清仓：卖出 4.74 − 成本 5.40 = −0.66/股","cash":3539,"startCapital":"美盈森 2000 股（成本 5.40，市值约 10,800）","asOf":"2026-10-27"},"entries":[{"date":"2026-10-22","type":"个股卦","subject":"美盈森 002303","gua":"（早期版本，完整卦象未存档）","score":null,"advice":"观望，不追不补（参考价 5.26）","actual":"未操作","outcome":"次日 −2.86%、两日后 −9.13%，观望判断 ✅","status":"已验证"},{"date":"2026-10-23","type":"大盘卦 + 个股","subject":"大盘 / 美盈森","gua":"艮为山 六五 → 风山渐（报 505）","score":47,"advice":"空仓不出手；美盈森等反弹减、不补仓","actual":"未操作","outcome":"当日美盈森 −9.13% 至 4.68，大盘涨跌比 6.1%，跌停 59 只——判断 ✅","status":"已验证"},{"date":"2026-10-26","type":"大盘卦 + 个股","subject":"大盘 / 美盈森","gua":"天雷无妄 上九 → 泽雷随（报 951）","score":40,"advice":"卦曰勿动；美盈森四票 +2 可入场但降级为轻仓试 ≤2 成（买一 4.69），未时执行","actual":"未操作（等放量确认）","outcome":"当日美盈森 −2.86% 至 4.76，大盘缩量企稳（成交 1924 亿）——未出手 ✅","status":"已验证"},{"date":"2026-10-27 早","type":"大盘卦 + 个股","subject":"大盘 / 美盈森","gua":"火山旅 九三 → 火地晋（报 133）52 分；美盈森 山水蒙 → 风雷益（报 800）四票 +2","score":52,"advice":"大盘中平可轻装；美盈森可入场：巳时挂 4.77，止损 4.43，仓位 2.5 成","actual":"未成交（价未回踩至 4.77）","outcome":"当日美盈森 −6.13% 收 4.59——短线 miss ❌，再次印证卦与因子无当日预测力","status":"miss"},{"date":"2026-10-27 午","type":"换仓决策卦","subject":"卖美盈森 → 换长江电力（6 个月+）","gua":"坤为地 六四 → 雷地豫（报 216）58 分；再占 兑为泽 九二 → 泽雷随（报 350）75 分，时令旺","score":58,"advice":"坤六四「括囊」备好，兑九二「孚兑，吉，悔亡」——换仓方向对，分两步走不一把梭：未时卖美盈森 @4.82；长电挂 29.42 等回踩","actual":"美盈森破日内低点后改挂 4.73，实际成交 @4.74 × 2000 股；长电 29.42 单未成交","outcome":"当日美盈森收 4.59——卖出避损 300 元 ✅；执行纪律（破低点立即卖）当天生效","status":"已验证"},{"date":"2026-10-27 午后","type":"买入执行","subject":"长江电力 600900 建仓","gua":"（未时中段补卦）山风蛊 六五 → 巽为风 62 分「干父之蛊，用誉」＋ 雷水解 上六「射隼于高墉之上，获之，无不利」（报 769 / 300）","score":62,"advice":"卦象支持果断出手：先挂 29.42 → 午后未回踩，14:30 检查点触发后上移 → 最终 14:38 建议直接 29.72 吃卖单","actual":"14:40 前后成交 200 股 @29.68（成本 29.705 含 5 元最低佣金）","outcome":"当日收盘 29.83，浮盈 +25 元 ✅；建仓完成，进入 6 个月持有期","status":"进行中"}],"pending":["长江电力 6 个月持有结果（2027-04 底结算）：股息 + 价格涨跌","长电止损纪律检验：28.50 下方减半是否触发","美盈森后续走势追踪：模型判其「排雷对象」，若继续走弱则排雷逻辑加分","大盘 10-23 暴跌后的修复节奏：成交额能否持续站回 3000 亿以上","「可入场」信号对短线失灵的问题：考虑在页面标注『可入场=6日窗口相对机会，非当日必涨』"],"stats":{"overall":{"n1":343155,"win1":146721,"sumR1":-873.0572220000075,"n5":343155,"win5":132114,"sumR5":-3850.1560809999164,"win1rel":171557,"sumR1rel":651.5728269999987,"n1rel":343155,"win5rel":171542,"sumR5rel":1639.3331200000453,"n5rel":343155},"byGrade":{"1":{"n1":24985,"win1":10574,"sumR1":-69.08068399999964,"n5":24985,"win5":9604,"sumR5":-291.1275559999982,"win1rel":12555,"sumR1rel":49.273581,"n1rel":24985,"win5rel":12487,"sumR5rel":122.36958100000004,"n5rel":24985},"2":{"n1":75124,"win1":32094,"sumR1":-176.9442649999989,"n5":75124,"win5":28995,"sumR5":-824.3075549999973,"win1rel":37549,"sumR1rel":150.18119899999945,"n1rel":75124,"win5rel":37650,"sumR5rel":358.0467069999996,"n5rel":75124},"3":{"n1":129737,"win1":56129,"sumR1":-296.5454189999988,"n5":129737,"win5":49642,"sumR5":-1531.8780620000018,"win1rel":64931,"sumR1rel":239.88787199999837,"n1rel":129737,"win5rel":64871,"sumR5rel":598.5751649999978,"n5rel":129737},"4":{"n1":77586,"win1":33071,"sumR1":-208.42351200000027,"n5":77586,"win5":30139,"sumR5":-818.270218000002,"win1rel":38586,"sumR1rel":139.8731200000001,"n1rel":77586,"win5rel":38725,"sumR5rel":380.86193500000087,"n5rel":77586},"5":{"n1":35723,"win1":14853,"sumR1":-122.06334199999922,"n5":35723,"win5":13734,"sumR5":-384.5726900000036,"win1rel":17936,"sumR1rel":72.35705500000002,"n1rel":35723,"win5rel":17809,"sumR5rel":179.4797320000007,"n5rel":35723}},"byGua":{"否":{"n1":5372,"win1":2299,"sumR1":-12.149789999999983,"n5":5372,"win5":2021,"sumR5":-67.16825099999998,"win1rel":2725,"sumR1rel":11.605722999999983,"n1rel":5372,"win5rel":2642,"sumR5rel":22.80921699999998,"n5rel":5372},"夬":{"n1":5055,"win1":2158,"sumR1":-14.332039000000032,"n5":5055,"win5":1937,"sumR5":-56.249766999999935,"win1rel":2529,"sumR1rel":8.32603000000001,"n1rel":5055,"win5rel":2512,"sumR5rel":24.380261999999934,"n5rel":5055},"睽":{"n1":5443,"win1":2338,"sumR1":-13.16142800000002,"n5":5443,"win5":2102,"sumR5":-58.61658299999996,"win1rel":2793,"sumR1rel":10.371858999999974,"n1rel":5443,"win5rel":2784,"sumR5rel":28.974461999999956,"n5rel":5443},"丰":{"n1":5083,"win1":2143,"sumR1":-12.883812000000011,"n5":5083,"win5":1960,"sumR5":-56.98323100000003,"win1rel":2518,"sumR1rel":10.471791000000032,"n1rel":5083,"win5rel":2495,"sumR5rel":25.448128999999987,"n5rel":5083},"益":{"n1":5425,"win1":2342,"sumR1":-13.661320000000003,"n5":5425,"win5":2067,"sumR5":-64.03387800000017,"win1rel":2748,"sumR1rel":11.265277999999995,"n1rel":5425,"win5rel":2688,"sumR5rel":24.15368999999998,"n5rel":5425},"井":{"n1":5030,"win1":2150,"sumR1":-13.863338000000024,"n5":5030,"win5":1928,"sumR5":-62.146317999999724,"win1rel":2492,"sumR1rel":7.688740000000011,"n1rel":5030,"win5rel":2488,"sumR5rel":20.881658999999964,"n5rel":5030},"蒙":{"n1":5521,"win1":2358,"sumR1":-14.153916999999987,"n5":5521,"win5":2126,"sumR5":-64.13071700000012,"win1rel":2744,"sumR1rel":9.550931999999994,"n1rel":5521,"win5rel":2751,"sumR5rel":25.847278999999972,"n5rel":5521},"谦":{"n1":5103,"win1":2220,"sumR1":-10.654167000000049,"n5":5103,"win5":1945,"sumR5":-54.074449000000094,"win1rel":2570,"sumR1rel":11.427065999999972,"n1rel":5103,"win5rel":2555,"sumR5rel":30.114110999999966,"n5rel":5103},"大有":{"n1":5462,"win1":2334,"sumR1":-9.483484000000004,"n5":5462,"win5":2100,"sumR5":-57.18341099999979,"win1rel":2677,"sumR1rel":13.722737999999993,"n1rel":5462,"win5rel":2727,"sumR5rel":32.51915900000002,"n5rel":5462},"归妹":{"n1":5074,"win1":2169,"sumR1":-13.995195000000026,"n5":5074,"win5":1915,"sumR5":-60.892142000000106,"win1rel":2528,"sumR1rel":8.208932999999998,"n1rel":5074,"win5rel":2478,"sumR5rel":19.49731700000007,"n5rel":5074},"家人":{"n1":5472,"win1":2293,"sumR1":-14.650015000000044,"n5":5472,"win5":2091,"sumR5":-61.67005300000007,"win1rel":2732,"sumR1rel":9.593629000000007,"n1rel":5472,"win5rel":2708,"sumR5rel":26.092399000000018,"n5rel":5472},"屯":{"n1":5053,"win1":2184,"sumR1":-11.844423000000045,"n5":5053,"win5":1925,"sumR5":-58.818379999999934,"win1rel":2507,"sumR1rel":8.770663999999972,"n1rel":5053,"win5rel":2516,"sumR5rel":22.72614699999994,"n5rel":5053},"蛊":{"n1":5497,"win1":2286,"sumR1":-16.944392000000004,"n5":5497,"win5":2117,"sumR5":-65.88260300000003,"win1rel":2705,"sumR1rel":6.292318999999997,"n1rel":5497,"win5rel":2739,"sumR5rel":22.48954900000005,"n5rel":5497},"师":{"n1":5206,"win1":2261,"sumR1":-11.767564000000014,"n5":5206,"win5":1967,"sumR5":-64.25442199999978,"win1rel":2606,"sumR1rel":10.386772000000004,"n1rel":5206,"win5rel":2598,"sumR5rel":21.755553000000038,"n5rel":5206},"遁":{"n1":5466,"win1":2400,"sumR1":-9.614875000000007,"n5":5466,"win5":2121,"sumR5":-56.05571400000001,"win1rel":2746,"sumR1rel":12.699169000000005,"n1rel":5466,"win5rel":2765,"sumR5rel":31.546898000000038,"n5rel":5466},"萃":{"n1":5076,"win1":2177,"sumR1":-13.276225000000023,"n5":5076,"win5":1969,"sumR5":-60.34817799999992,"win1rel":2537,"sumR1rel":8.622865999999977,"n1rel":5076,"win5rel":2512,"sumR5rel":23.15172700000003,"n5rel":5076},"中孚":{"n1":5514,"win1":2318,"sumR1":-16.400807000000036,"n5":5514,"win5":2081,"sumR5":-65.05202700000017,"win1rel":2759,"sumR1rel":8.35134399999998,"n1rel":5514,"win5rel":2747,"sumR5rel":22.424629000000017,"n5rel":5514},"既济":{"n1":5112,"win1":2171,"sumR1":-14.665333000000027,"n5":5112,"win5":1982,"sumR5":-55.492850999999916,"win1rel":2581,"sumR1rel":10.688859999999982,"n1rel":5112,"win5rel":2571,"sumR5rel":25.590622000000007,"n5rel":5112},"升":{"n1":5312,"win1":2252,"sumR1":-12.258220000000058,"n5":5312,"win5":2098,"sumR5":-53.59906799999969,"win1rel":2654,"sumR1rel":12.908551999999961,"n1rel":5312,"win5rel":2698,"sumR5rel":30.208624000000015,"n5rel":5312},"讼":{"n1":5573,"win1":2366,"sumR1":-16.634986000000023,"n5":5573,"win5":2159,"sumR5":-58.03004200000015,"win1rel":2803,"sumR1rel":11.173552000000004,"n1rel":5573,"win5rel":2800,"sumR5rel":31.598202999999963,"n5rel":5573},"咸":{"n1":5120,"win1":2181,"sumR1":-13.370055000000043,"n5":5120,"win5":1969,"sumR5":-61.878992999999895,"win1rel":2516,"sumR1rel":7.9093180000000025,"n1rel":5120,"win5rel":2537,"sumR5rel":20.59408400000005,"n5rel":5120},"节":{"n1":5203,"win1":2207,"sumR1":-12.866490999999973,"n5":5203,"win5":1939,"sumR5":-62.95731000000013,"win1rel":2620,"sumR1rel":10.176552999999991,"n1rel":5203,"win5rel":2579,"sumR5rel":21.215407,"n5rel":5203},"贲":{"n1":5602,"win1":2423,"sumR1":-14.789938000000001,"n5":5602,"win5":2135,"sumR5":-71.73108300000001,"win1rel":2828,"sumR1rel":10.035291,"n1rel":5602,"win5rel":2791,"sumR5rel":19.460026999999943,"n5rel":5602},"复":{"n1":5391,"win1":2227,"sumR1":-16.666332999999963,"n5":5391,"win5":2067,"sumR5":-62.41199300000006,"win1rel":2673,"sumR1rel":8.837946999999984,"n1rel":5391,"win5rel":2711,"sumR5rel":23.897402999999937,"n5rel":5391},"姤":{"n1":5684,"win1":2366,"sumR1":-16.616992999999933,"n5":5684,"win5":2154,"sumR5":-62.06454499999968,"win1rel":2806,"sumR1rel":8.847905999999982,"n1rel":5684,"win5rel":2849,"sumR5rel":29.897302999999997,"n5rel":5684},"困":{"n1":5188,"win1":2230,"sumR1":-11.711331000000051,"n5":5188,"win5":2024,"sumR5":-58.12351200000001,"win1rel":2632,"sumR1rel":13.55567199999998,"n1rel":5188,"win5rel":2603,"sumR5rel":25.187878000000055,"n5rel":5188},"旅":{"n1":5657,"win1":2434,"sumR1":-16.564788000000007,"n5":5657,"win5":2212,"sumR5":-58.782923000000324,"win1rel":2903,"sumR1rel":10.58713,"n1rel":5657,"win5rel":2877,"sumR5rel":32.84435599999994,"n5rel":5657},"豫":{"n1":5165,"win1":2247,"sumR1":-9.456325000000033,"n5":5165,"win5":1995,"sumR5":-59.59718199999993,"win1rel":2630,"sumR1rel":14.02772700000004,"n1rel":5165,"win5rel":2593,"sumR5rel":27.076842000000056,"n5rel":5165},"小畜":{"n1":5558,"win1":2339,"sumR1":-16.083628999999945,"n5":5558,"win5":2112,"sumR5":-69.94661500000024,"win1rel":2777,"sumR1rel":8.827171999999997,"n1rel":5558,"win5rel":2804,"sumR5rel":21.486112000000013,"n5rel":5558},"明夷":{"n1":5385,"win1":2254,"sumR1":-17.21386299999996,"n5":5385,"win5":2026,"sumR5":-62.72383200000011,"win1rel":2684,"sumR1rel":6.101432999999995,"n1rel":5385,"win5rel":2753,"sumR5rel":22.745177999999953,"n5rel":5385},"无妄":{"n1":5663,"win1":2434,"sumR1":-16.909594999999996,"n5":5663,"win5":2181,"sumR5":-57.63019799999997,"win1rel":2807,"sumR1rel":7.8663730000000065,"n1rel":5663,"win5rel":2886,"sumR5rel":30.248729000000054,"n5rel":5663},"大过":{"n1":5243,"win1":2264,"sumR1":-12.23120199999998,"n5":5243,"win5":2046,"sumR5":-53.92419499999979,"win1rel":2613,"sumR1rel":11.083753000000002,"n1rel":5243,"win5rel":2634,"sumR5rel":29.158052999999956,"n5rel":5243},"未济":{"n1":5744,"win1":2435,"sumR1":-15.386559000000048,"n5":5744,"win5":2194,"sumR5":-66.8979039999999,"win1rel":2911,"sumR1rel":10.035499000000017,"n1rel":5744,"win5rel":2885,"sumR5rel":24.96909199999998,"n5rel":5744},"观":{"n1":5573,"win1":2438,"sumR1":-14.600068000000007,"n5":5573,"win5":2144,"sumR5":-68.90460199999988,"win1rel":2807,"sumR1rel":9.665516000000004,"n1rel":5573,"win5rel":2746,"sumR5rel":18.777578000000048,"n5rel":5573},"需":{"n1":5233,"win1":2265,"sumR1":-10.827675,"n5":5233,"win5":2005,"sumR5":-57.693042999999975,"win1rel":2637,"sumR1rel":11.993981000000003,"n1rel":5233,"win5rel":2641,"sumR5rel":26.167235999999928,"n5rel":5233},"损":{"n1":5670,"win1":2400,"sumR1":-14.998594999999977,"n5":5670,"win5":2197,"sumR5":-69.44089900000012,"win1rel":2776,"sumR1rel":9.486340000000007,"n1rel":5670,"win5rel":2833,"sumR5rel":21.96682499999998,"n5rel":5670},"随":{"n1":5222,"win1":2230,"sumR1":-13.662239000000032,"n5":5222,"win5":2023,"sumR5":-50.51537400000015,"win1rel":2563,"sumR1rel":9.640376999999996,"n1rel":5222,"win5rel":2609,"sumR5rel":32.08560200000001,"n5rel":5222},"鼎":{"n1":5725,"win1":2506,"sumR1":-12.622981999999986,"n5":5725,"win5":2204,"sumR5":-63.84535300000015,"win1rel":2927,"sumR1rel":13.091683999999981,"n1rel":5725,"win5rel":2910,"sumR5rel":26.536056000000027,"n5rel":5725},"解":{"n1":5251,"win1":2205,"sumR1":-15.467051999999981,"n5":5251,"win5":2054,"sumR5":-55.009500000000045,"win1rel":2607,"sumR1rel":10.318824999999977,"n1rel":5251,"win5rel":2600,"sumR5rel":27.279978999999877,"n5rel":5251},"渐":{"n1":5529,"win1":2376,"sumR1":-14.08768800000007,"n5":5529,"win5":2116,"sumR5":-65.31278400000002,"win1rel":2765,"sumR1rel":11.683012999999987,"n1rel":5529,"win5rel":2737,"sumR5rel":21.368242999999946,"n5rel":5529},"比":{"n1":5209,"win1":2202,"sumR1":-15.455155999999988,"n5":5209,"win5":2009,"sumR5":-59.355863000000035,"win1rel":2576,"sumR1rel":7.668823,"n1rel":5209,"win5rel":2620,"sumR5rel":25.058784999999986,"n5rel":5209},"大畜":{"n1":5694,"win1":2454,"sumR1":-14.376324000000018,"n5":5694,"win5":2204,"sumR5":-63.600077000000134,"win1rel":2917,"sumR1rel":11.667116999999987,"n1rel":5694,"win5rel":2858,"sumR5rel":27.71516800000002,"n5rel":5694},"临":{"n1":5282,"win1":2262,"sumR1":-11.862141000000042,"n5":5282,"win5":2042,"sumR5":-56.48854500000002,"win1rel":2637,"sumR1rel":11.01097599999997,"n1rel":5282,"win5rel":2673,"sumR5rel":27.11560199999999,"n5rel":5282},"同人":{"n1":5573,"win1":2363,"sumR1":-13.666125,"n5":5573,"win5":2192,"sumR5":-58.35704399999978,"win1rel":2764,"sumR1rel":11.87712100000002,"n1rel":5573,"win5rel":2797,"sumR5rel":31.513846999999984,"n5rel":5573},"涣":{"n1":5489,"win1":2353,"sumR1":-12.230167000000021,"n5":5489,"win5":2127,"sumR5":-59.11014099999991,"win1rel":2752,"sumR1rel":12.216599999999984,"n1rel":5489,"win5rel":2732,"sumR5rel":29.157507000000038,"n5rel":5489},"蹇":{"n1":5154,"win1":2185,"sumR1":-14.934511999999971,"n5":5154,"win5":1985,"sumR5":-56.412971,"win1rel":2580,"sumR1rel":9.100342999999986,"n1rel":5154,"win5rel":2588,"sumR5rel":22.633934999999962,"n5rel":5154},"剥":{"n1":5661,"win1":2428,"sumR1":-15.23210900000007,"n5":5661,"win5":2165,"sumR5":-64.20164100000035,"win1rel":2791,"sumR1rel":11.141121999999994,"n1rel":5661,"win5rel":2806,"sumR5rel":23.910903999999967,"n5rel":5661},"履":{"n1":5464,"win1":2385,"sumR1":-12.52789999999999,"n5":5464,"win5":2126,"sumR5":-56.52476099999981,"win1rel":2769,"sumR1rel":11.018856999999977,"n1rel":5464,"win5rel":2719,"sumR5rel":28.004689999999943,"n5rel":5464},"革":{"n1":5180,"win1":2172,"sumR1":-14.658443999999978,"n5":5180,"win5":2009,"sumR5":-59.70321099999993,"win1rel":2601,"sumR1rel":7.983769000000009,"n1rel":5180,"win5rel":2549,"sumR5rel":24.420055000000005,"n5rel":5180},"噬嗑":{"n1":5648,"win1":2440,"sumR1":-15.809940000000012,"n5":5648,"win5":2210,"sumR5":-62.44168299999978,"win1rel":2831,"sumR1rel":9.709883000000014,"n1rel":5648,"win5rel":2867,"sumR5rel":27.315713,"n5rel":5648},"习坎":{"n1":5062,"win1":2201,"sumR1":-11.565958999999953,"n5":5062,"win5":1955,"sumR5":-55.336476000000246,"win1rel":2553,"sumR1rel":10.243957000000039,"n1rel":5062,"win5rel":2546,"sumR5rel":24.336736000000005,"n5rel":5062},"艮":{"n1":5585,"win1":2419,"sumR1":-9.804123000000033,"n5":5585,"win5":2203,"sumR5":-57.911342999999874,"win1rel":2890,"sumR1rel":14.479309999999955,"n1rel":5585,"win5rel":2829,"sumR5rel":29.98224299999992,"n5rel":5585},"坤":{"n1":5099,"win1":2195,"sumR1":-11.68202199999999,"n5":5099,"win5":2013,"sumR5":-53.85692100000004,"win1rel":2522,"sumR1rel":9.838290999999996,"n1rel":5099,"win5rel":2520,"sumR5rel":26.476565999999927,"n5rel":5099},"乾":{"n1":5353,"win1":2266,"sumR1":-14.240086000000002,"n5":5353,"win5":2017,"sumR5":-65.36338000000036,"win1rel":2643,"sumR1rel":8.66395499999999,"n1rel":5353,"win5rel":2667,"sumR5rel":19.271094999999974,"n5rel":5353},"兑":{"n1":5109,"win1":2245,"sumR1":-10.087410999999973,"n5":5109,"win5":1986,"sumR5":-53.87536299999983,"win1rel":2558,"sumR1rel":12.536117999999957,"n1rel":5109,"win5rel":2518,"sumR5rel":25.355130999999883,"n5rel":5109},"离":{"n1":5529,"win1":2389,"sumR1":-13.553932999999976,"n5":5529,"win5":2145,"sumR5":-60.16252000000018,"win1rel":2759,"sumR1rel":10.436609000000008,"n1rel":5529,"win5rel":2775,"sumR5rel":25.605504999999994,"n5rel":5529},"巽":{"n1":5440,"win1":2325,"sumR1":-12.934708000000036,"n5":5440,"win5":2103,"sumR5":-59.57531299999983,"win1rel":2689,"sumR1rel":9.299967999999993,"n1rel":5440,"win5rel":2695,"sumR5rel":26.749092999999938,"n5rel":5440},"恒":{"n1":5247,"win1":2213,"sumR1":-14.416862999999985,"n5":5247,"win5":2013,"sumR5":-52.121404999999854,"win1rel":2611,"sumR1rel":9.122915999999995,"n1rel":5247,"win5rel":2627,"sumR5rel":32.62028299999996,"n5rel":5247},"泰":{"n1":5176,"win1":2223,"sumR1":-13.319837999999988,"n5":5176,"win5":2044,"sumR5":-56.42484399999986,"win1rel":2585,"sumR1rel":10.493782000000017,"n1rel":5176,"win5rel":2552,"sumR5rel":24.992511000000018,"n5rel":5176},"震":{"n1":5158,"win1":2229,"sumR1":-12.04498399999999,"n5":5158,"win5":1962,"sumR5":-56.042220000000036,"win1rel":2536,"sumR1rel":8.814113000000006,"n1rel":5158,"win5rel":2558,"sumR5rel":24.554249000000013,"n5rel":5158},"晋":{"n1":5538,"win1":2389,"sumR1":-13.694976000000022,"n5":5538,"win5":2145,"sumR5":-56.11198199999998,"win1rel":2753,"sumR1rel":10.518380999999993,"n1rel":5538,"win5rel":2795,"sumR5rel":32.967007000000045,"n5rel":5538},"大壮":{"n1":5082,"win1":2149,"sumR1":-13.841375999999977,"n5":5082,"win5":1898,"sumR5":-62.60769200000008,"win1rel":2493,"sumR1rel":8.234562999999994,"n1rel":5082,"win5rel":2525,"sumR5rel":17.944173,"n5rel":5082},"颐":{"n1":5522,"win1":2327,"sumR1":-16.17870600000003,"n5":5522,"win5":2124,"sumR5":-66.44427699999969,"win1rel":2719,"sumR1rel":9.722951000000002,"n1rel":5522,"win5rel":2741,"sumR5rel":21.53104599999995,"n5rel":5522},"小过":{"n1":5246,"win1":2227,"sumR1":-12.410688000000006,"n5":5246,"win5":2029,"sumR5":-58.052482999999874,"win1rel":2592,"sumR1rel":9.874975000000015,"n1rel":5246,"win5rel":2633,"sumR5rel":24.92965700000007,"n5rel":5246}},"updatedAt":"2026-12-10T10:31:56.727Z","asOf":"2026-12-10","note":"卦象评分经回测无预测力（IC≈0.0007）；本面板为前向验证台账，数字均溯源日 K 与确定性起卦规则，不构成投资建议。"}};
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const fmt = (v,d=2) => (+v).toFixed(d);
+const sign = v => (v>0?'+':'')+fmt(v);
+
+/* 持仓卡 */
+document.getElementById('posCard').innerHTML = L.positions.map(p=>`
+  <div class="big">${esc(p.name)} ${p.code}</div>
+  <div class="kv">
+    <div class="k">持仓</div><div class="num">${p.shares} 股</div>
+    <div class="k">成本</div><div class="num">¥${fmt(p.cost,3)}</div>
+    <div class="k">买入日</div><div>${p.buyDate}</div>
+    <div class="k">逻辑</div><div>${esc(p.thesis)}</div>
+    <div class="k">止损</div><div>${esc(p.stopRule)}</div>
+    <div class="k">止盈</div><div>${esc(p.takeRule)}</div>
+    <div class="k">检查点</div><div>${p.checkpoints.map(esc).join('<br>')}</div>
+    <div class="k">状态</div><div>${esc(p.status)} ｜ 复盘：${esc(p.result)}</div>
+  </div>`).join('');
+
+/* 汇总卡 */
+const sm = L.summary;
+document.getElementById('sumCard').innerHTML = `
+  <div class="big">实现盈亏 <span style="color:${sm.realizedPnl>0?'var(--red)':'var(--green)'}">${sign(sm.realizedPnl)}</span> 元</div>
+  <div class="kv">
+    <div class="k">构成</div><div>${esc(sm.realizedNote)}</div>
+    <div class="k">剩余现金</div><div class="num">¥${fmt(sm.cash)}</div>
+    <div class="k">期初</div><div>${esc(sm.startCapital)}</div>
+    <div class="k">截至</div><div>${sm.asOf}</div>
+  </div>`;
+
+/* 台账表 */
+const stBadge = st => st==='已验证' ? '<span class="badge b-ok">✅ 已验证</span>'
+  : st==='miss' ? '<span class="badge b-miss">❌ miss</span>'
+  : '<span class="badge b-run">⏳ 进行中</span>';
+document.getElementById('ledgerBody').innerHTML = L.entries.map(e=>`
+  <tr>
+    <td class="date">${e.date}</td>
+    <td>${esc(e.type)}<br><small class="muted" style="color:var(--ink3);font-size:11px">${esc(e.subject)}</small></td>
+    <td class="gua">${esc(e.gua)}${e.score!=null?`<small>卦气 ${e.score} 分</small>`:''}</td>
+    <td>${esc(e.advice)}</td>
+    <td>${esc(e.actual)}</td>
+    <td>${e.outcome}</td>
+    <td>${stBadge(e.status)}</td>
+  </tr>`).join('');
+
+/* 待复盘 */
+document.getElementById('pendingList').innerHTML = L.pending.map(x=>`<li>${esc(x)}</li>`).join('');
+
+/* 前向验证（自动台账统计） */
+if (L.stats && L.stats.overall && L.stats.overall.n1 > 0) {
+  const o = L.stats.overall;
+  const pct = (a, b) => b > 0 ? (a / b * 100).toFixed(1) + '%' : '—';
+  const avg = (s, n) => n > 0 ? sign(s / n * 100) + '%' : '—';
+  const GRADE = { '1': '大吉', '2': '吉', '3': '平', '4': '谨慎', '5': '凶' };
+  const gradeRows = ['1', '2', '3', '4', '5'].filter(g => L.stats.byGrade[g]).map(g => {
+    const b = L.stats.byGrade[g];
+    return `<tr><td>${GRADE[g]}</td><td class="num">${b.n1}</td><td class="num">${pct(b.win1, b.n1)}</td><td class="num">${pct(b.win1rel, b.n1rel)}</td><td class="num">${avg(b.sumR1rel, b.n1rel)}</td><td class="num">${pct(b.win5rel, b.n5rel)}</td><td class="num">${avg(b.sumR5rel, b.n5rel)}</td></tr>`;
+  }).join('');
+  const guaRows = Object.entries(L.stats.byGua || {})
+    .filter(([, b]) => b.n1rel >= 30)
+    .sort((a, b) => (b[1].sumR1rel / b[1].n1rel) - (a[1].sumR1rel / a[1].n1rel));
+  const guaRow = (n, b) => `<tr><td class="gua">${esc(n)}</td><td class="num">${b.n1}</td><td class="num">${pct(b.win1rel, b.n1rel)}</td><td class="num">${avg(b.sumR1rel, b.n1rel)}</td><td class="num">${pct(b.win5rel, b.n5rel)}</td><td class="num">${avg(b.sumR5rel, b.n5rel)}</td></tr>`;
+  const topGua = guaRows.slice(0, 8).map(([n, b]) => guaRow(n, b)).join('');
+  const botGua = guaRows.slice(-8).reverse().map(([n, b]) => guaRow(n, b)).join('');
+  document.getElementById('forwardSection').style.display = '';
+  document.getElementById('forwardCard').innerHTML = `
+    <div class="big">卦案 ${o.n1} 条 · 截至 ${esc(L.stats.asOf || '—')}</div>
+    <div class="kv">
+      <div class="k">T+1 原始胜率</div><div class="num">${pct(o.win1, o.n1)}（含市场涨跌）</div>
+      <div class="k">T+1 超额胜率</div><div class="num">${pct(o.win1rel, o.n1rel)}（减全市场中位收益）</div>
+      <div class="k">T+1 超额均值</div><div class="num">${avg(o.sumR1rel, o.n1rel)}</div>
+      <div class="k">T+5 超额胜率</div><div class="num">${pct(o.win5rel, o.n5rel)}</div>
+      <div class="k">T+5 超额均值</div><div class="num">${avg(o.sumR5rel, o.n5rel)}</div>
+    </div>
+    ${gradeRows ? `
+    <div class="sec-h" style="margin:18px 0 8px"><span class="no">评</span><h2 style="font-size:15px">分层校准 · 按评级</h2><span class="tip">超额=减全市场中位；若无预测力，各层超额胜率应都在 50% 附近</span></div>
+    <div class="tbl-wrap"><table style="min-width:640px">
+      <thead><tr><th>评级</th><th>样本</th><th>T+1 原始胜率</th><th>T+1 超额胜率</th><th>T+1 超额均值</th><th>T+5 超额胜率</th><th>T+5 超额均值</th></tr></thead>
+      <tbody>${gradeRows}</tbody>
+    </table></div>` : ''}
+    ${guaRows.length >= 16 ? `
+    <div class="sec-h" style="margin:18px 0 8px"><span class="no">卦</span><h2 style="font-size:15px">分层校准 · 按卦名（样本≥30，T+1 超额均值最高/最低各 8）</h2></div>
+    <div class="cards" style="grid-template-columns:1fr 1fr">
+      <div><div class="t" style="font-size:11px;color:var(--green);margin-bottom:6px">超额最高</div><div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>卦</th><th>n</th><th>T+1超额胜率</th><th>T+1超额</th><th>T+5超额胜率</th><th>T+5超额</th></tr></thead><tbody>${topGua}</tbody></table></div></div>
+      <div><div class="t" style="font-size:11px;color:var(--red);margin-bottom:6px">超额最低</div><div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>卦</th><th>n</th><th>T+1超额胜率</th><th>T+1超额</th><th>T+5超额胜率</th><th>T+5超额</th></tr></thead><tbody>${botGua}</tbody></table></div></div>
+    </div>` : ''}
+    <div style="font-size:12px;color:var(--ink2);margin-top:12px;line-height:1.8">${esc(L.stats.note || '')}</div>`;
+}
+</script>
+</body>
+</html>

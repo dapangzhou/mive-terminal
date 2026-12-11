@@ -17,6 +17,7 @@ import json
 import os
 import random
 import re
+import secrets
 import socket
 import sys
 import tempfile
@@ -24,6 +25,8 @@ import threading
 import time
 from datetime import datetime, timezone, timedelta
 from typing import Any, Optional
+
+from core.stdio_utf8 import force_utf8_stdio
 
 if sys.platform == "win32":
     import msvcrt
@@ -335,20 +338,62 @@ def atomic_write_json(path: str, obj: Any) -> None:
     atomic_write(path, json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
+# 内容去重标记文件的名字:.dup-<sha256 十六进制>;内容是它指向的 raw 文件名
+_RAW_DUP_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,200}$")
+
+
+def _raw_dedup_lookup(out_dir: str, sha: str) -> Optional[str]:
+    """按内容哈希找一份**已存在的同字节**存档(2026-10-24)。
+    标记/文件名不合法/文件已被清理都当未命中,自愈;任何失败都退回"照常落盘"。
+    🔴 存储的文件名只做白名单校验 + 目录列举成员判断,从不拼进磁盘路径 —— 索引被谁改了也造不出穿越。"""
+    marker = os.path.join(out_dir, "raw", f".dup-{sha}")
+    try:
+        with open(marker, "r", encoding="utf-8") as f:
+            name = f.read().strip()
+    except (OSError, ValueError):
+        return None
+    if not _RAW_DUP_NAME_RE.match(name) or ".." in name or os.path.basename(name) != name:
+        return None
+    try:
+        if name not in os.listdir(os.path.join(out_dir, "raw")):
+            return None  # 被清理脚本删了:当未命中,重新落一份
+    except OSError:
+        return None
+    return name
+
+
+def _raw_dedup_remember(out_dir: str, sha: str, name: str) -> None:
+    """记一条"这个内容存在哪份文件";失败静默(去重是优化,不是正确性依赖)。后写覆盖先写无害。"""
+    marker = os.path.join(out_dir, "raw", f".dup-{sha}")
+    try:
+        atomic_write(marker, name.encode("utf-8"))
+    except OSError:
+        pass
+
+
 def save_raw(out_dir: Optional[str], source: str, endpoint: str, content: bytes, ext: str = "txt",
              kind: str = "raw") -> dict:
     """落盘到 <out_dir>/raw/<kind>_<source>_<endpoint>_<微秒时间戳>_<pid>_<rand>.<ext>,文件名唯一、绝不覆盖。
     kind="raw" = 传输层原始响应;kind="extracted" = SDK / DataFrame 拼装的中间产物(不冒充原始响应)。
-    返回 {raw_ref, sha256, kind}。out_dir 为空则只算 hash。"""
+    返回 {raw_ref, sha256, kind}。out_dir 为空则只算 hash。
+
+    内容去重(2026-10-24):同一 out_dir 内**字节完全相同**的响应只落一份,raw_ref 指向已有的那份
+    (见 _raw_dedup_lookup)。高频轮询端点在数据没变的间隙会反复拿到一模一样的字节 —— 实测 raw 目录
+    ~5.8GB/天里这类重复占大头。证据链不受影响:raw_ref 指向的文件就是本次响应的逐字节原文
+    (sha256 相同),证据自身的 fetched_at 仍如实记本次取数时间;标记丢失/文件被清理则照常再落一份。"""
     sha = hashlib.sha256(content).hexdigest()
     if not out_dir:
         return {"raw_ref": None, "sha256": sha, "kind": kind}
+    existing = _raw_dedup_lookup(out_dir, sha)
+    if existing is not None:
+        return {"raw_ref": f"raw/{existing}", "sha256": sha, "kind": kind, "deduplicated": True}
     stamp = datetime.now(TZ_SH).strftime("%Y%m%dT%H%M%S%f")
     safe_ep = re.sub(r"[^A-Za-z0-9_.-]+", "_", endpoint)[:60]
+    safe_src = re.sub(r"[^A-Za-z0-9_.-]+", "_", source)[:60]  # 文件名三段全部白名单化,拼不进路径成分
     prefix = "" if kind == "raw" else "extracted_"
     os.makedirs(os.path.join(out_dir, "raw"), exist_ok=True)
     for _ in range(5):
-        name = f"{prefix}{source}_{safe_ep}_{stamp}_{os.getpid()}_{random.randrange(16**4):04x}.{ext}"
+        name = f"{prefix}{safe_src}_{safe_ep}_{stamp}_{os.getpid()}_{secrets.token_hex(2)}.{ext}"
         # 🔴 raw_ref 是交换契约,固定用 `/`(计算库只认 raw/xxx);只有真实磁盘路径才用系统分隔符。
         #    以前用 os.path.join,Windows 上产出 raw\xxx,传给计算库当场被拒(审计 B8)
         rel = f"raw/{name}"
@@ -361,6 +406,7 @@ def save_raw(out_dir: Optional[str], source: str, endpoint: str, content: bytes,
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
+        _raw_dedup_remember(out_dir, sha, name)
         return {"raw_ref": rel, "sha256": sha, "kind": kind}
     raise RuntimeError("raw 文件名连续冲突,放弃写入")
 
@@ -421,6 +467,7 @@ def finish(result: dict, out_dir: Optional[str] = None) -> None:
     status = result.get("status", "failed")
     if out_dir:
         atomic_write_json(os.path.join(out_dir, "fetch", f"{result['script']}.json"), result)
+    force_utf8_stdio()
     sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     sys.exit({"ok": 0, "partial": 2}.get(status, 3))
 

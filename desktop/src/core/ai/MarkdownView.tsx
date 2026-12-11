@@ -12,7 +12,7 @@
  *    未就绪先按纯文本显示(可读、不丢内容),就绪后原地换成 Markdown。
  *    `main.tsx` 在首屏空闲时预热一次,正常使用看不到这次切换。
  */
-import { useEffect, useState, type ComponentType } from "react";
+import { memo, useEffect, useState, type ComponentType } from "react";
 import type { Components, Options } from "react-markdown";
 
 export interface MarkdownViewProps {
@@ -38,7 +38,7 @@ export function markdownReady(): boolean {
   return Impl !== null;
 }
 
-export function MarkdownView({ children, plugins, components }: MarkdownViewProps) {
+export const MarkdownView = memo(function MarkdownView({ children, plugins, components }: MarkdownViewProps) {
   const [ready, setReady] = useState(() => Impl !== null);
   useEffect(() => {
     if (ready) return;
@@ -49,4 +49,4 @@ export function MarkdownView({ children, plugins, components }: MarkdownViewProp
 
   if (!ready || !Impl) return <span className="whitespace-pre-wrap break-words">{children}</span>;
   return <Impl plugins={plugins} components={components}>{children}</Impl>;
-}
+});

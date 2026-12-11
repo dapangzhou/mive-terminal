@@ -173,15 +173,17 @@ test("页面接线：首页持仓合计是对齐的表格；首页和持仓页�
   assert.match(wl, /key: "price", label: "现价", right: true, byCurrency: true/, "现价不跨币种比");
   assert.match(wl, /currencyRank\(quotes\[c\]\?\.currency \?\? currencyOfSymbol\(c\)\)/, "行情没回来也按代码认币种");
   assert.match(wl, /\{shown\.map\(\(c\) =>/);
-  assert.match(wl, /onClick=\{\(\) => setPicked\(c\)\}/, "整行可点");
+  assert.match(wl, /onClick=\{\(\) => pick\(c\)\}/, "整行可点");
+  assert.match(wl, /useUrlParam\("symbol"/, "选中的股票写进地址，刷新、后退都还在");
+  assert.match(wl, /const pick = \(c: string\) => \{ setPicked\(c\); setSymbolParam\(c\); \}/, "点行与地址同步");
   assert.match(wl, /<tr key=\{c\} aria-current=\{sel \? "true" : undefined\}/, "读屏能知道选中的是哪行");
-  assert.match(wl, /<button type="button" aria-pressed=\{sel\} onClick=\{\(e\) => \{ e\.stopPropagation\(\); setPicked\(c\); \}\}/,
+  assert.match(wl, /<button type="button" aria-pressed=\{sel\} onClick=\{\(e\) => \{ e\.stopPropagation\(\); pick\(c\); \}\}/,
     "名称是真按钮：键盘、读屏都能选");
   assert.doesNotMatch(wl, /<tr[^>]*tabIndex/, "行本身不再进 Tab 顺序（里面的按钮会被读屏念两遍）");
   assert.match(wl, /onClick=\{\(e\) => \{ e\.stopPropagation\(\); remove\(c\); \}\}/, "点移除不顺带换 K 线");
   assert.match(wl, /const quotesSettled = settled !== null;/, "完整取过一次行情（成功失败都算）才定住");
-  assert.match(wl, /const current = picked && codes\.includes\(picked\) \? picked : quotesSettled \|\| !sort \? shown\[0\] \?\? null : null;/,
-    "默认第一行；选中的被移除了回到第一行；按行情排着时行情回来之前先不画");
+  assert.match(wl, /const current = picked && codes\.includes\(picked\)/, "点过的行优先");
+  assert.match(wl, /urlPick && codes\.includes\(urlPick\)/, "地址里的股票也要能画（刷新、后退不丢）");
   assert.ok(wl.indexOf("<KlineCard") > wl.indexOf("自选总览") && wl.indexOf("<KlineCard") < wl.indexOf("<AbnormalCard"), "K 线在自选总览下面");
   assert.match(wl, /<KlineCard symbol=\{normalizeMarketSymbol\(current\) \?\? current\}/);
 

@@ -33,6 +33,19 @@ export interface HomeTotal {
   unquoted: number;
 }
 
+/**
+ * 首页实时行情这一轮要问哪些代码。
+ *
+ * 🔴 持仓读出来**之前**先不要问：此前首页先按「只有自选」问一次，持仓回来名单一变又整份重问，
+ *    同一批自选在跨境链路上要打两趟（实测第二趟 1.09 秒，是首屏最长的尾延迟）。
+ * 持仓读取失败也算「读完了」：自选行情照常要能看，不能因为持仓坏了整块空着。
+ * 顺序固定「自选在前、持仓在后」，同一份名单每次拼出的 key 不变，轮询那边不会误判成换了名单。
+ */
+export function liveQuoteCodes(watch: readonly string[], held: readonly string[], holdingsReady: boolean): string[] {
+  if (!holdingsReady) return [];
+  return [...new Set([...watch, ...held])];
+}
+
 const ZONE: Record<MarketCode, string> = { CN: "Asia/Shanghai", HK: "Asia/Hong_Kong", US: "America/New_York" };
 const OPEN_MINUTES = 9 * 60 + 30;   // 三地常规开盘都是当地 9:30
 const SHARE_CHANGING = new Set(["buy", "sell", "split"]);

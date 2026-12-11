@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Target, CalendarClock, ShieldAlert, Plus } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { backend, ApiError, type LedgerRecord } from "@/lib/backend";
+import { isSignedInRole, useAuth } from "@/lib/auth";
 import { THESIS_STATUS_LABEL, verdictLabel } from "@/lib/verdicts";
 
 /**
@@ -30,6 +31,8 @@ function daysLeft(due: string): number | null {
 }
 
 export function ThesisPanel({ symbol, name }: { symbol: string; name?: string }) {
+  const auth = useAuth();
+  const admin = auth.ready && isSignedInRole(auth.role);
   /** `null` = 还没取回 / 取不到；`[]` = 这个主体确实没有记录。**两者不能混** */
   const [theses, setTheses] = useState<LedgerRecord[] | null>(null);
   const [criteria, setCriteria] = useState<LedgerRecord[] | null>(null);
@@ -76,7 +79,11 @@ export function ThesisPanel({ symbol, name }: { symbol: string; name?: string })
       });
   };
   // 换主体先让在途请求全部作废(序号 +1),再取新的
-  useEffect(() => { seq.current += 1; void load(symbol); }, [symbol]);
+  useEffect(() => {
+    seq.current += 1;
+    if (!admin) { setTheses(null); setCriteria(null); return; }
+    void load(symbol);
+  }, [symbol, admin]);
 
   const save = async () => {
     // 🔴 用 ref 不用 state:同一轮事件里连点两次,`saving` 读到的都还是 false —— 拦不住
@@ -115,7 +122,7 @@ export function ThesisPanel({ symbol, name }: { symbol: string; name?: string })
     }
   };
 
-  if (!symbol) return null;
+  if (!symbol || !admin) return null;
 
   const ready = theses !== null && criteria !== null;
   // 裁决点按到期日排；没写到期日的排最后（它们不是日程）

@@ -38,7 +38,7 @@ export function RunCompareTable({ res }: { res: RunCompareResult }) {
                   </span>
                   <span className="block text-[11px] text-muted-foreground">{when(r.started_at)}</span>
                   <span className="block text-[11px] text-muted-foreground">{statusText(r.status)}</span>
-                  <span className="block max-w-[10rem] truncate text-[10px] text-muted-foreground/70" title={engineDetail(r.engine)}>{engineDetail(r.engine)}</span>
+                  <span className="block max-w-[10rem] truncate text-[10px] text-muted-foreground" title={engineDetail(r.engine)}>{engineDetail(r.engine)}</span>
                 </th>
               ))}
             </tr>

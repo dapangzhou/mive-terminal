@@ -40,18 +40,24 @@ test("清仓名称备注可选、真实保存重读，旧记录兼容，长备�
   assert.equal(listRecords(root, "closed_position").length, 2);
 });
 
-test("整批新增:全部写进去、id 各不相同、录入时间按传入顺序递增;信封字段由 Core 定", () => {
+test("整批新增:全部写进去、id 各不相同、录入时间按传入顺序递增;信封字段由 Core 定", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-23T08:21:55.386+08:00") });
   const root = tmpRoot();
   const k = anyKind();
   const one = buildMinimal(k);
   const first = upsertRecord(root, k, one);
   const added = insertRecords(root, k, [{ ...one }, { ...one, kind: "别的", created_at: "1999-01-01T00:00:00.000Z" }, { ...one }]);
-  // 🔴 录入时间按字符串比先后:整批写入要和单条写入同一种写法,否则先录的反而排在后面
-  assert.ok(added.every((r) => r.created_at.slice(-6) === first.created_at.slice(-6) && r.created_at > first.created_at), `${first.created_at} / ${added[0]!.created_at}`);
+  // 私有基线契约(e1c5118):整批的起点**严格晚于**已有的最后一条 —— 同一毫秒里
+  // "先单条、再整批"两次写入曾拿到相同时间戳(快机器上稳定复现),按 created_at
+  // 排序就还原不出录入先后。上游 v2.2.3 的测试断言"跨调用允许同毫秒",与该契约
+  // 冲突,2026-10-24 升级合并时按私有契约改写这一条;批内逐条 +1ms 的断言照旧。
+  assert.ok(added[0]!.created_at > first.created_at, "整批起点严格晚于已有的最后一条");
+  assert.ok(added.every((r) => r.created_at > first.created_at), `${first.created_at} / ${added[0]!.created_at}`);
   assert.equal(added.length, 3);
   assert.equal(new Set(added.map((r) => r.id)).size, 3);
   assert.ok(added.every((r) => r.kind === k && r.created_at === r.updated_at));
   assert.ok(added[0]!.created_at < added[1]!.created_at && added[1]!.created_at < added[2]!.created_at, "同一批按传入顺序逐条晚 1 毫秒");
+  assert.deepEqual(added.map((r) => Date.parse(r.created_at) - Date.parse(added[0]!.created_at)), [0, 1, 2], "同一批每条恰好晚 1 毫秒");
   assert.deepEqual(listRecords(root, k).map((r) => r.id), [first.id, ...added.map((r) => r.id)]);
   assert.deepEqual(insertRecords(root, k, []), []);
   assert.equal(listRecords(root, k).length, 4);
@@ -422,7 +428,7 @@ test("回读复核比的是**整条内容**,不只是 id 与时间戳(并发覆�
 
 test("🔴 持仓成本允许为负 —— 分红 / 送转吃够了之后是真实存在的状态", () => {
   const root = tmpRoot();
-  // 上游 Vibe-Research issue #3：用户拿这个来报的。卡 minimum:0 的后果是这类持仓录不进来，
+  // 实盘分红送转后成本可能为负；卡 minimum:0 的后果是这类持仓录不进来，
   // 而盈亏本来就按 (现价 − 成本) × 股数 算，成本为负照样算得对。
   const r = upsertRecord(root, "position", { symbol: "600519", name: "负成本", shares: 100, cost: -1.5 });
   assert.equal(r.cost, -1.5);

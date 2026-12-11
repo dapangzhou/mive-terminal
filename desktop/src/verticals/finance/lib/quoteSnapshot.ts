@@ -21,7 +21,7 @@ export function mergePolledQuotes<Q>(prev: Record<string, Q>, data: Record<strin
 /**
  * 取数失败后怎么处理（第四轮审计 C1）：旧价不能继续当现价显示。
  * - 首次 / 手动刷新（不传 asked）失败：马上撤下这一轮问的全部报价并提示——自动取数关着时没有下一拍来纠正。
- * - 自动轮询第一次失败先不打扰（多半是网络抖一下，3 秒后就重试），连续失败再撤下这轮问的报价并提示。
+ * - 自动轮询第一次失败先不打扰（多半是网络抖一下，下一拍会重试），连续失败再撤下这轮问的报价并提示。
  */
 export function quoteFailure(failures: number, asked?: readonly string[], reason?: string, ): { drop: <Q>(prev: Record<string, Q>) => Record<string, Q>; error: string } | null {
   if (asked && failures < 2) return null;

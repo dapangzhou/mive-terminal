@@ -87,14 +87,20 @@ class LoaderError(RuntimeError):
     """取数在**能不能开始回测**这一层就失败了 —— 不该被当成"这只票没数据"往下走。"""
 
 
-def price_basis(market: str) -> str:
+def price_basis(market: str, endpoint: Optional[str] = None) -> str:
     """Source-specific price/accounting limits, shared by preview and runtime disclosure."""
-    source = (
-        "A 股取 baostock 前复权日线（adjustflag=2），不是当日未复权成交价；复权影响不等于分红现金到账。"
-        "涨跌停另取不复权开盘价和前收，按交易所规则四舍五入到分判定。"
-        if market == "a_share" else
-        "港美股取 Yahoo chart 的 indicators.quote OHLC，不使用 adjclose；不可把它当作含分红的总回报序列。"
-    )
+    if market == "a_share" and endpoint == "tx_kline":
+        source = (
+            "A 股主行情因 baostock 不可用改取腾讯 K 线前复权日线；腾讯不提供不复权开盘价/前收，"
+            "涨跌停按复权价近似判定。复权影响不等于分红现金到账。"
+        )
+    else:
+        source = (
+            "A 股取 baostock 前复权日线（adjustflag=2），不是当日未复权成交价；复权影响不等于分红现金到账。"
+            "涨跌停另取不复权开盘价和前收，按交易所规则四舍五入到分判定。"
+            if market == "a_share" else
+            "港美股取 Yahoo chart 的 indicators.quote OHLC，不使用 adjclose；不可把它当作含分红的总回报序列。"
+        )
     return source + "引擎不单独记现金分红、再投资或公司行动现金流。历史序列按本次取数版本重建，可能随公司行动或上游修订重述，并非当时可见快照；不同日期重跑可变，收益偏差方向不作保证。"
 
 
@@ -350,6 +356,31 @@ def _frame_from_baostock(payload: Dict[str, Any]) -> tuple[pd.DataFrame, int]:
     df["date"] = pd.to_datetime(df["date"])
     df = df.set_index("date").sort_index()
     return df, halted
+
+
+def _frame_from_tx(payload: Dict[str, Any], expected: str) -> tuple[pd.DataFrame, int]:
+    """腾讯 K 线抽取序列 → 回测 DataFrame。字段天然没有 preclose / tradestatus。"""
+    rows = payload.get("rows") or []
+    if not rows:
+        return pd.DataFrame(), 0
+    digits = expected.split(".")[0].lower()
+    got = {str(r.get("code") or "").lower() for r in rows}
+    if not got or not any(c.endswith(digits) for c in got):
+        raise LoaderError(f"要的是 {expected}，腾讯 K 线取回来的是 {sorted(got) or '空'} —— 不是同一个标的，已中止")
+    df = pd.DataFrame(rows)
+    if not {"date", "open", "high", "low", "close"} <= set(df.columns):
+        raise LoaderError("腾讯 K 线缺少日期或 OHLC 字段")
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.set_index("date").sort_index()
+    before = len(df)
+    for c in ("open", "high", "low", "close", "volume"):
+        if c in df.columns:
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+    df = df.dropna(subset=["open", "high", "low", "close"])
+    df = df[(df[["open", "high", "low", "close"]] > 0).all(axis=1)]
+    if "volume" not in df.columns:
+        df["volume"] = 0
+    return df[["open", "high", "low", "close", "volume"]], before - len(df)
 
 
 def _frame_from_yahoo(payload: Dict[str, Any], tz: Optional[str] = None) -> tuple[pd.DataFrame, int]:
@@ -635,6 +666,7 @@ class VibeLoader:
         if mkt not in SUPPORTED_MARKETS:
             raise LoaderError(f"这一版只支持 A股 / 美股 / 港股，{code} 判为 {mkt}")
 
+        fallback_reason = ""
         if mkt == "a_share":
             assert_a_share_stock(code)
             if code.endswith(".BJ") and date.fromisoformat(start_date) < date(2021, 11, 15):
@@ -652,15 +684,34 @@ class VibeLoader:
             symbol = code if mkt == "hk_equity" else bare(code)
             parse = _frame_from_yahoo
 
-        env = _run_fetch(endpoint, symbol, args, self.out_dir, self.python, self.timeout)
-        if env.get("status") == "failed":
-            raise LoaderError(f"{endpoint} 返回 failed：{env.get('note') or '未说明原因'}")
-        payload, refs = _raw_rows(env, self.out_dir)
-        if mkt == "a_share":
-            _assert_same_instrument(code, payload)
+        try:
+            env = _run_fetch(endpoint, symbol, args, self.out_dir, self.python, self.timeout)
+            if env.get("status") == "failed":
+                raise LoaderError(f"{endpoint} 返回 failed：{env.get('note') or '未说明原因'}")
+        except LoaderError as exc:
+            if mkt != "a_share":
+                raise
+            fallback_reason = str(exc)
+            endpoint = "tx_kline"
+            args = {"period": "day", "adjust": "qfq", "start": start_date, "end": end_date}
+            env = _run_fetch(endpoint, code, args, self.out_dir, self.python, 90)
+            if env.get("status") == "failed":
+                raise LoaderError(f"baostock 取数失败（{fallback_reason}）；腾讯 K 线兜底也失败：{env.get('note') or '未说明原因'}") from exc
+
+        if endpoint == "tx_kline":
+            refs = list((env.get("extra") or {}).get("raw_files") or [])
+            picked = [r for r in refs if Path(r).name.startswith("extracted_")]
+            if not picked:
+                raise LoaderError("腾讯 K 线信封里没有抽取后的序列文件")
+            payload = _read_raw(self.out_dir, picked[-1])
+            df, dropped = _frame_from_tx(payload, code)
         else:
-            _assert_yahoo_daily(payload)
-        df, dropped = parse(payload)
+            payload, refs = _raw_rows(env, self.out_dir)
+            if mkt == "a_share":
+                _assert_same_instrument(code, payload)
+            else:
+                _assert_yahoo_daily(payload)
+            df, dropped = parse(payload)
 
         # Yahoo 拿的是整窗口，切到请求区间；baostock 已经按日期取过了，切一次也无害
         if not df.empty:
@@ -673,10 +724,14 @@ class VibeLoader:
                 raise LoaderError(f"索引分辨率没钉住：{df.index.dtype}（应为 datetime64[ns]）")
 
         notes = ["停牌 / 无成交 %d 根已剔除" % dropped] if dropped else []
-        if mkt == "a_share" and self.limit_prices and not df.empty:
+        if mkt == "a_share" and fallback_reason:
+            notes.append(f"baostock 不可用，主行情改走腾讯 K 线前复权日线（{fallback_reason}）")
+        if mkt == "a_share" and self.limit_prices and not df.empty and endpoint == "bs_kline_qfq":
             df, more_refs, limit_note = self._with_unadjusted(code, start_date, end_date, df)
             refs = refs + more_refs
             notes += [limit_note] if limit_note else []
+        elif mkt == "a_share" and self.limit_prices and not df.empty and endpoint == "tx_kline":
+            notes.append("腾讯 K 线没有不复权开盘价/前收，涨跌停按复权价近似判定")
 
         prov = SymbolProvenance(
             code=code, market=mkt, endpoint=endpoint, raw_refs=refs, rows=len(df),
@@ -684,6 +739,6 @@ class VibeLoader:
             last_bar=str(df.index[-1].date()) if len(df) else None,
             halted_bars=dropped,
             note="；".join(notes),
-            price_basis=price_basis(mkt),
+            price_basis=price_basis(mkt, endpoint),
         )
         return df, prov

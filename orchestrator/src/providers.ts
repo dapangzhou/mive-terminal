@@ -23,6 +23,12 @@ function validateWith(schema: unknown, data: unknown): string[] {
   return ok ? [] : (compiled!.errors ?? []).map((e) => `${e.instancePath || "/"} ${e.message ?? ""}`.trim());
 }
 
+export interface SelectableModelOption {
+  id: string;
+  label: string;
+  tier?: "fast" | "deep";
+}
+
 export interface ProviderProfileFile {
   id: string;
   name: string;
@@ -31,6 +37,7 @@ export interface ProviderProfileFile {
   /** API key 所在的环境变量名(值永不进模板) */
   env_key: string;
   default_model: string | null;
+  selectable_models?: SelectableModelOption[];
   context_limit_tokens?: number | null;
   known_incompatibilities?: string[];
   /** 模板里易变的供应商信息(base_url / default_model)最近一次人工核实日期;null = 未核实 */
@@ -105,7 +112,22 @@ export const providerProfileSchema = {
   properties: {
     id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,31}$" }, name: { type: "string", minLength: 1 },
     base_url: { type: ["string", "null"], pattern: "^https?://[^\\s]+$" }, env_key: { type: "string", pattern: ENV_KEY_RE, not: { enum: FORBIDDEN_ENV } },
-    default_model: { type: ["string", "null"] }, context_limit_tokens: { type: ["integer", "null"], minimum: 1 },
+    default_model: { type: ["string", "null"] },
+    selectable_models: {
+      type: "array",
+      maxItems: 16,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "label"],
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: 100 },
+          label: { type: "string", minLength: 1, maxLength: 80 },
+          tier: { type: "string", enum: ["fast", "deep"] },
+        },
+      },
+    },
+    context_limit_tokens: { type: ["integer", "null"], minimum: 1 },
     known_incompatibilities: { type: "array", items: { type: "string" } },
     verified_at: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
     notes: { type: "array", items: { type: "string" } },

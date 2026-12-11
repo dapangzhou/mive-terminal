@@ -39,7 +39,7 @@ const ERROR_GUIDE: Record<string, { retryable: boolean; next: string }> = {
   unknown_endpoint: { retryable: false, next: "先用 list_endpoints 查到正确的端点 id,不要猜" },
   missing_symbol: { retryable: false, next: "这个端点要给 symbol" },
   run_exists: { retryable: false, next: "这个 run_id 已经用过,用过的编号不能覆盖(传 overwrite 也一样);换一个没用过的,或不传 run_id 让服务自动生成" },
-  engine_removed: { retryable: false, next: "去掉 engine 参数;用哪个模型由用户在 Vibe Research 里接入的 AI 来源决定" },
+  engine_removed: { retryable: false, next: "去掉 engine 参数;用哪个模型由用户在 Mive Terminal 里接入的 AI 来源决定" },
   agent_required: { retryable: false, next: NOT_SET_NEXT },
   ai_source_not_configured: { retryable: false, next: NOT_SET_NEXT },
   ...Object.fromEntries([

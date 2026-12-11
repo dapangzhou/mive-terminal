@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 
-import { AI_RUNTIME_CHANGED, LLM_KEY, readAiRuntime } from "@/lib/llmStore";
+import { AI_RUNTIME_CHANGED, LLM_KEY, activeLlmKey, readAiRuntime } from "@/lib/llmStore";
 
 export function useAiRuntime() {
   const [runtime, setRuntime] = useState(() => readAiRuntime());
   useEffect(() => {
     const refresh = () => setRuntime(readAiRuntime());
-    const storage = (event: StorageEvent) => { if (event.key === LLM_KEY) refresh(); };
+    const storage = (event: StorageEvent) => {
+      if (event.key === LLM_KEY || event.key === activeLlmKey()) refresh();
+    };
     globalThis.addEventListener(AI_RUNTIME_CHANGED, refresh);
     globalThis.addEventListener("storage", storage);
     return () => {
