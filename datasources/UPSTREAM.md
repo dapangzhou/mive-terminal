@@ -185,9 +185,11 @@ CBOE 波动率指数历史与 VIX 期限结构、FINRA 做空余额（全市场 
 ## 怎么再对一次账
 
 ```bash
-gh release list --repo a-stock-data --limit 5
-gh release list --repo global-stock-data --limit 5
-gh release list --repo investment-news --limit 5
+# 三个上游仓库同属一个账号；账号名不在本仓记录，用环境变量传入：
+#   export UPSTREAM_OWNER=<上游账号>
+gh release list --repo "$UPSTREAM_OWNER/a-stock-data" --limit 5
+gh release list --repo "$UPSTREAM_OWNER/global-stock-data" --limit 5
+gh release list --repo "$UPSTREAM_OWNER/investment-news" --limit 5
 ```
 
 比对上表的「移植自」列;有新版本就读 release notes,逐条判断**是否适用于本产品的移植形态**
